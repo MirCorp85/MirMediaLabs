@@ -376,7 +376,9 @@ def proxy(sub):
                         "background:#111;color:#ddd;padding:32px'><h2>CopyCat isn't installed yet</h2><p>Run MIR MEDIA LABS "
                         "Setup → Repair with <b>Studio apps, CopyCat + Design</b> ticked (source installs: Setup.bat).</p>",
                         status=503, mimetype="text/html")
-    if not _open(APP_PORT):
+    # the proxy can die on its own (e.g. when ComfyUI is restarted under it) while the Next app stays up; every
+    # submit then fails with a bare "fetch failed". Heal either half, not just the app.
+    if not _open(APP_PORT) or not _open(PROXY_PORT):
         st = ensure(wait=25)
         if not st["app"]:
             return jsonify({"error": "CopyCat didn't start", "status": st,
