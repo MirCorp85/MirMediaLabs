@@ -105,7 +105,8 @@ def ensure(wait=0):
     with _LOCK:
         if not _open(PROXY_PORT):
             _spawn([PROXY_EXE, "run", "--comfyui", COMFY, "--host", "127.0.0.1", "--port", str(PROXY_PORT),
-                    "--max-upload-mb", "500"], "proxy")
+                    "--max-upload-mb", "500"], "proxy",
+                   dict(os.environ, COPYCAT_PREFS=core.PREFS_FILE))   # live sampling previews follow live_preview
         if not _open(APP_PORT):
             env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", NODE_ENV="production",
                        COMFY_BASE_URL="http://127.0.0.1:%d" % PROXY_PORT, COMFYUI_URL=COMFY, COMFY_API_KEY="")
