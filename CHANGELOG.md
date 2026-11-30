@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Fix: Cast failed in the installed app with "No module named 'PIL'".** The PC build left Pillow out of the compiled app; it is now compiled in, and the build fails if it's missing.
+- **Fix: ALTER failed with "ffmpeg not found on PATH".** The installed app's ffmpeg comes with a versioned file name, so ALTER's scripts couldn't find it by name. ALTER now hands them `ffmpeg` (and `ffprobe` when one is available) under the expected names.
+
 ## PC setup v1.0.40 + Android app 2.39 - Cast, Motion/Kinetic fix, EXPLAINED and Rank Reel removed
 - **Cast** (`/cast`, Tools → Cast, dock): character packs. Drop photos or describe someone and the lab draws a hero, back view and face close-up and puts them on ONE reference sheet. Type `@Name` in any lab prompt and the pack's sheet + locked description go with the request. "Use in CopyCat" opens CopyCat. Optional identity scores use InsightFace ArcFace (non-commercial) through a separate Python you set as `face_python` (or `MML_FACE_PYTHON`); without it packs still build.
 - **Fix: Motion Studio and the Kinetic editor showed a black screen in the installed app.** The lab loaded these add-ons with a string import the compiler can't see, so v1.0.39's .exe was built without them and `/motion` returned 404 inside a black frame. Add-ons are now plain imports and the build fails if any add-on module is missing from the compiled app.

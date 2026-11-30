@@ -86,13 +86,13 @@ $lto = if ($env:MML_NOLTO) { "--lto=no" } else { "--lto=yes" }
 $common = @("-m", "nuitka", "--low-memory", "--nofollow-import-to=yt_dlp.extractor.lazy_extractors", "--assume-yes-for-downloads", "--windows-console-mode=disable", "--python-flag=no_docstrings", "--python-flag=no_asserts", $lto, "--deployment",
             "--windows-icon-from-ico=$ico", "--company-name=MirCorp", "--product-name=MIR MEDIA LABS",
             "--file-version=$ver.0", "--product-version=$ver.0", "--copyright=(c) 2026 MirCorp. GPL-3.0")
-$appArgs = $common + @("--standalone", "--include-package=openai", "--include-package=anthropic", "--include-package=yt_dlp", "--nofollow-import-to=imageio_ffmpeg", "--nofollow-import-to=tkinter", "--nofollow-import-to=PIL", "--include-package=flask_sock", "--include-package=simple_websocket", "--include-package=websockets",
+$appArgs = $common + @("--standalone", "--include-package=openai", "--include-package=anthropic", "--include-package=yt_dlp", "--nofollow-import-to=imageio_ffmpeg", "--nofollow-import-to=tkinter", "--include-package=PIL", "--include-package=flask_sock", "--include-package=simple_websocket", "--include-package=websockets",
                        "--output-filename=MirMediaLabs.exe", "--file-description=MIR MEDIA LABS",
                        "--output-dir=$appOut", "--report=$appOut\report.xml", (Join-Path $src 'app_main.py'))
 & $py @appArgs
 if ($LASTEXITCODE) { throw 'Nuitka (app) failed' }
 Assert-AllDlls "$appOut\report.xml" 'app'
-Assert-Modules "$appOut\report.xml" @('kinetic', 'motion_wizard', 'motion_library', 'remotion', 'freefield', 'copycat', 'design', 'characters', 'series_assets')
+Assert-Modules "$appOut\report.xml" @('PIL.Image', 'kinetic', 'motion_wizard', 'motion_library', 'remotion', 'freefield', 'copycat', 'design', 'characters', 'series_assets')
 $dist = Join-Path $appOut 'app_main.dist'
 
 # 3. payload = compiled app + Android update folder + icon (never data\, never source)

@@ -136,7 +136,7 @@ def _find_ffmpeg():
 FFMPEG = _find_ffmpeg()
 
 
-# ── media geometry without Pillow (the compiled PC edition ships no PIL — ffmpeg + a tiny EXIF reader) ──
+# ── media geometry without Pillow (kept Pillow-free so it never depends on it — ffmpeg + a tiny EXIF reader) ──
 def exif_orientation(path):
     """JPEG EXIF orientation (1-8; 1 = upright). Phones store portrait shots sideways + this tag."""
     try:

@@ -26,9 +26,41 @@ WORK = os.path.join(core.DATA, "alter_work")
 MIN_S, MAX_S = 4.0, 10.0          # one local render pass (Wan VACE / H3 control) holds ~10 s well
 
 
+def _ffbin():
+    """A folder holding `ffmpeg` and `ffprobe` under those exact names, for the kit's scripts (they call them by name).
+    Installed copies get ffmpeg from imageio-ffmpeg, whose binary is named ffmpeg-win64-v*.exe, so putting its folder
+    on PATH alone never satisfied `shutil.which("ffmpeg")`. Link or copy it as ffmpeg(.exe) into WORK/bin, and take
+    ffprobe from next to the configured ffmpeg or from PATH."""
+    ext = ".exe" if os.name == "nt" else ""
+    src = core.FFMPEG if os.path.isfile(core.FFMPEG) else shutil.which(core.FFMPEG)
+    if not src:
+        return None
+    if os.path.basename(src).lower() == "ffmpeg" + ext and os.path.isfile(os.path.join(os.path.dirname(src), "ffprobe" + ext)):
+        return os.path.dirname(src)
+    b = os.path.join(WORK, "bin")
+    os.makedirs(b, exist_ok=True)
+    pairs = [(src, os.path.join(b, "ffmpeg" + ext))]
+    probe = os.path.join(os.path.dirname(src), "ffprobe" + ext)
+    probe = probe if os.path.isfile(probe) else shutil.which("ffprobe")
+    if probe:
+        pairs.append((probe, os.path.join(b, "ffprobe" + ext)))
+    for s, d in pairs:
+        if os.path.isfile(d) and os.path.getsize(d) == os.path.getsize(s):
+            continue
+        try:
+            if os.path.exists(d):
+                os.remove(d)
+            os.link(s, d)
+        except OSError:
+            shutil.copy2(s, d)
+    return b
+
+
 def _env():
     env = dict(os.environ)
-    env["PATH"] = os.path.dirname(core.FFMPEG) + os.pathsep + env.get("PATH", "")
+    b = _ffbin()
+    if b:
+        env["PATH"] = b + os.pathsep + env.get("PATH", "")
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
