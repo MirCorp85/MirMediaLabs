@@ -302,6 +302,8 @@ def _hero(r, plan):
 def _render(r, plan, ref):
     files = []
     base = {"aspect": "9:16", "res": "standard", "quality": "turbo8", "enhance": "on", "audio": "auto"}
+    if core.prefs().get("quality_max") is True:     # quality first: max resolution, full steps (slower, more VRAM)
+        base.update(res="max", quality="full")
     hero_lib, hero = _hero(r, plan)
     plan["hero"] = hero_lib
     for i, s in enumerate(plan["shots"]):

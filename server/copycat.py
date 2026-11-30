@@ -32,7 +32,9 @@ BASE = "/copycat"
 LOGS = os.path.join(ROOT, "logs")
 UP = "http://127.0.0.1:%d" % APP_PORT
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
-_DETACH = 0x00000008 if os.name == "nt" else 0
+# CREATE_NEW_PROCESS_GROUP, not DETACHED_PROCESS: that makes Windows ignore CREATE_NO_WINDOW, so grandchildren such as
+# the proxy's python.exe popped a visible console
+_DETACH = 0x00000200 if os.name == "nt" else 0
 _LOCK = threading.Lock()
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding",
         "upgrade", "host", "content-length", "cookie", "authorization", "origin", "x-forwarded-for", "x-forwarded-host",
@@ -49,12 +51,44 @@ def _open(port):
         return False
 
 
+_COMFY_BOOT = threading.Lock()
+
+
+def comfy_up():
+    return _open(8188)
+
+
+def ensure_comfy(wait=0):
+    """CopyCat needs ComfyUI itself on :8188 (its setup check, model lists and the proxy all point there). Starts the
+    lab's ComfyUI engine when it's down. wait=0 -> kick it off in the background and return at once."""
+    if comfy_up():
+        return True
+
+    def boot():
+        if not _COMFY_BOOT.acquire(blocking=False):
+            return                                # a start is already in flight
+        try:
+            import comfy
+            comfy.start(wait=True, timeout=300)
+        except Exception as e:
+            print("[copycat] ComfyUI start failed: %s" % e)
+        finally:
+            _COMFY_BOOT.release()
+
+    threading.Thread(target=boot, daemon=True, name="copycat-comfy").start()
+    t0 = time.time()
+    while wait and time.time() - t0 < wait and not comfy_up():
+        time.sleep(1)
+    return comfy_up()
+
+
 def installed():
     return os.path.isfile(NEXT_BIN) and os.path.isfile(PROXY_EXE) and os.path.isdir(os.path.join(ROOT, ".next"))
 
 
 def status():
-    return {"installed": installed(), "app": _open(APP_PORT), "proxy": _open(PROXY_PORT), "url": BASE}
+    return {"installed": installed(), "app": _open(APP_PORT), "proxy": _open(PROXY_PORT), "comfy": comfy_up(),
+            "url": BASE}
 
 
 def _spawn(cmd, name, env=None):
@@ -71,7 +105,8 @@ def ensure(wait=0):
     with _LOCK:
         if not _open(PROXY_PORT):
             _spawn([PROXY_EXE, "run", "--comfyui", COMFY, "--host", "127.0.0.1", "--port", str(PROXY_PORT),
-                    "--max-upload-mb", "500"], "proxy")
+                    "--max-upload-mb", "500"], "proxy",
+                   dict(os.environ, COPYCAT_PREFS=core.PREFS_FILE))   # live sampling previews follow live_preview
         if not _open(APP_PORT):
             env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", NODE_ENV="production",
                        COMFY_BASE_URL="http://127.0.0.1:%d" % PROXY_PORT, COMFYUI_URL=COMFY, COMFY_API_KEY="")
@@ -139,19 +174,20 @@ def _core():
 
 def _gpu_take():
     core = _core()
+    try:                                          # snapshot BEFORE render_lock: it offloads every GPU model
+        snap = [(m["name"], m.get("context_length")) for m in
+                core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
+    except Exception:
+        snap = []
     with _LOCK:
         held = core.rendering()
         if held and not str(held.get("job", "")).startswith("copycat"):
             return False                          # another lab render owns the GPU; ComfyUI queues us behind it
         first = not _ACTIVE
-        core.render_lock("copycat")
+        core.render_lock("copycat", offload=False)      # lock under _LOCK; offload outside it (it can take a while)
+    core.offload_gpu("copycat")
     if first:
-        try:
-            parked = [(m["name"], m.get("context_length")) for m in
-                      core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
-        except Exception:
-            parked = []
-        _PARKED[:] = parked or _PARKED
+        _PARKED[:] = snap or _PARKED
         core.evict_ollama()
         try:
             q = core.requests.get(COMFY + "/queue", timeout=5).json()
@@ -241,8 +277,15 @@ def _to_library(jid, kind="job", info=None):
             names.append(_download(UP + BASE + "/api/picture?id=%s&media=result" % jid, "copycat", ".mp4" if video else ".png"))
             prompt = "CopyCat picture → video" if video else "CopyCat prepared picture"
         else:
-            job = _SESSION.get(UP + BASE + "/api/jobs/" + jid, headers=_HDR, timeout=30).json()
+            job = {}
+            for _ in range(12):                   # "succeeded" can land a moment before its outputs are listed
+                job = _SESSION.get(UP + BASE + "/api/jobs/" + jid, headers=_HDR, timeout=30).json()
+                if job.get("video") or job.get("status") != "succeeded":
+                    break
+                time.sleep(5)
             o = job.get("video")
+            if not o and not job.get("data"):
+                raise IOError("finished job lists no output yet")   # never record an empty save; retry later
             if o:
                 ext = os.path.splitext(o.get("name") or "")[1].lower() or ".mp4"
                 names.append(_download(UP + BASE + "/api/jobs/%s/outputs/%s" % (jid, o["id"]), "copycat", ext))
@@ -314,15 +357,60 @@ def _watch(jid, t0=None, gpu=True, kind="job"):
             with _LOCK:
                 _ACTIVE.discard(jid)
             _gpu_give()
+    names = None
     if st == "succeeded":
         for i in range(5):                        # download hiccups: retry with backoff
-            if _to_library(jid, kind, info) is not None:
+            names = _to_library(jid, kind, info)
+            if names is not None:
                 break
             time.sleep(15 * (i + 1))
         else:
             return                                # stays pending: retried on the next lab start
+    try:                                          # every device's "Recent jobs" learns the outcome, page open or not
+        runs_merge(status={jid: ({"succeeded": "succeeded", "gone": "expired"}.get(st, "failed"),
+                                 (names or [None])[0])})
+    except Exception:
+        pass
     if st in ("succeeded", "failed", "gone"):
         _pending(jid, drop=True)
+
+
+# ── SHARED RUN HISTORY: upstream keeps "Recent jobs" and the open run in each browser's localStorage, so a phone never
+#    saw the jobs a PC started. The page (overlay openjutsu.tsx) mirrors its list here and merges it back on load.
+RUNS_MAX = 40
+
+
+def _runs_file():
+    return os.path.join(_core().DATA, "copycat_runs.json")
+
+
+def runs():
+    lst = _core().load_json(_runs_file(), [])
+    return lst if isinstance(lst, list) else []
+
+
+def runs_merge(incoming=None, clear=False, status=None):
+    """Upsert page runs by id (newer startedAt first). `status` = {id: (status, result)} from the server watcher."""
+    with _LOCK:
+        cur = [] if clear else runs()
+        by = {r.get("id"): r for r in cur if isinstance(r, dict) and r.get("id")}
+        for r in incoming or []:
+            if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("kind"), str):
+                continue
+            r = {k: r[k] for k in ("id", "kind", "margin", "clips", "clipSeconds", "startedAt", "frames", "status", "result")
+                 if k in r}
+            old = by.get(r["id"]) or {}
+            if old.get("status") and r.get("status") in (None, "expired"):
+                r["status"], r["result"] = old["status"], old.get("result")     # a finished state is never undone
+            by[r["id"]] = {**old, **r}
+        for jid, (st, res) in (status or {}).items():
+            if jid in by and by[jid].get("status") in (None, "expired"):
+                by[jid]["status"] = st
+                if res:
+                    by[jid]["result"] = res
+        out = sorted(by.values(), key=lambda r: -(r.get("startedAt") or 0))[:RUNS_MAX]
+        _core().save_json(_runs_file(), out)
+    return out
 
 
 def _track(jid, kind, gpu=False):
@@ -334,6 +422,17 @@ def _track(jid, kind, gpu=False):
 def _resume():
     """After a lab restart: pick every unfinished CopyCat render back up."""
     ensure(wait=60)
+    try:                                          # finished jobs that were recorded with no file get one more pass
+        for jid, names in list(_core().load_json(_saved_file(), {}).items()):
+            if names == []:
+                with _LOCK:
+                    done = _core().load_json(_saved_file(), {})
+                    if done.get(jid) == []:
+                        done.pop(jid)
+                        _core().save_json(_saved_file(), done)
+                _to_library(jid, "job")
+    except Exception as e:
+        print("[copycat] empty-save sweep failed: %s" % e)
     try:
         for jid, v in list(_core().load_json(_pending_file(), {}).items()):
             if time.time() - (v.get("t") or 0) > 3 * 86400:
@@ -358,11 +457,23 @@ def proxy(sub):
                         "background:#111;color:#ddd;padding:32px'><h2>CopyCat isn't installed yet</h2><p>Run MIR MEDIA LABS "
                         "Setup → Repair with <b>Studio apps, CopyCat + Design</b> ticked (source installs: Setup.bat).</p>",
                         status=503, mimetype="text/html")
-    if not _open(APP_PORT):
+    # the proxy can die on its own (e.g. when ComfyUI is restarted under it) while the Next app stays up; every
+    # submit then fails with a bare "fetch failed". Heal either half, not just the app.
+    if not _open(APP_PORT) or not _open(PROXY_PORT):
         st = ensure(wait=25)
         if not st["app"]:
             return jsonify({"error": "CopyCat didn't start", "status": st,
                             "log": os.path.join(LOGS, "app.log")}), 503
+    s = (sub or "").strip("/")
+    if not comfy_up():
+        # opening CopyCat boots ComfyUI in the background; any API call (setup check, model lists, job / picture
+        # submit) waits for it, so the app never reports "Could not check ComfyUI"
+        if s.startswith("api/"):
+            if not ensure_comfy(wait=240):
+                return jsonify({"error": "ComfyUI is still starting (engine on :8188). Try again in a moment.",
+                                "log": os.path.join(_core().LOGS, "comfy_engine_err.log")}), 503
+        elif request.method == "GET":
+            ensure_comfy()
     hdr = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     hdr["Host"] = "127.0.0.1:%d" % APP_PORT
     hdr["Accept-Encoding"] = "identity"           # keep SSE frames unbuffered
@@ -461,11 +572,26 @@ def register(app, hk):
     def cc_status():
         return jsonify(status())
 
+    @app.route("/api/copycat/runs", methods=["GET", "POST"])
+    def cc_runs():
+        """Shared CopyCat run list: GET -> {runs, live}; POST [runs] (upsert) or {clear: true}."""
+        if request.method == "POST":
+            if not _same_origin():
+                return jsonify({"error": "cross-origin"}), 403
+            b = request.get_json(silent=True)
+            if isinstance(b, dict) and b.get("clear"):
+                return jsonify({"runs": runs_merge(clear=True)})
+            return jsonify({"runs": runs_merge(b if isinstance(b, list) else [])})
+        pend = _core().load_json(_pending_file(), {})       # jobs a watcher still follows = running somewhere
+        live = {jid: {"status": "running"} for jid, v in pend.items() if (v or {}).get("kind", "job") != "picture"}
+        return jsonify({"runs": runs(), "live": live})
+
     @app.route("/api/copycat/<act>", methods=["POST"])
     def cc_act(act):
         if not hk["is_owner"]():
             return jsonify({"ok": False, "error": "owner only"}), 403
         if act == "start":
+            ensure_comfy()
             return jsonify(dict(ensure(wait=30), ok=True))
         if act == "stop":
             return jsonify({"ok": True, "stopped": stop()})

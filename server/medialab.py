@@ -839,8 +839,11 @@ def settings():
             core.save_pref("engine_model", m[:120])
         if body.get("live_preview") in comfy.PREVIEW_METHOD:
             core.save_pref("live_preview", body["live_preview"])
+        if "quality_max" in body:
+            core.save_pref("quality_max", bool(body["quality_max"]))
         _refresh_status()
-    return jsonify({"engine_model": core.engine_model(), "live_preview": core.prefs().get("live_preview") or "sharp"})
+    return jsonify({"engine_model": core.engine_model(), "live_preview": core.prefs().get("live_preview") or "sharp",
+                    "quality_max": core.quality_max()})
 
 
 # ── models + parameters ────────────────────────────────────────────────────
@@ -944,6 +947,27 @@ def _store_ref(stem, ext, owner=None):
         ix[name] = who
         core.save_json(REFS_INDEX, ix)
     return name
+
+
+# @Name in a mode that uses the picture AS a frame or as one person gets the full-body hero, not the 3-panel sheet
+_CAST_SINGLE = {"h3": ("i2v", "flf2v", "keyframes", "story", "sing", "swap"), "ltx": None}   # None = every mode
+
+
+def _cast_single(model, body):
+    """Does this request use an attached picture as a frame / as one person (-> CAST hero), not as an identity sheet?"""
+    if model not in _CAST_SINGLE:
+        return False
+    if _CAST_SINGLE[model] is None:
+        return True
+    try:
+        over = body.get("override") if isinstance(body.get("override"), dict) else None
+        mode = params.get(model, uid=uid(), override=over,
+                          saved_ok=not (body.get("series") or getattr(g, "series_runner", False))).get("mode")
+        if body.get("params") and not over:
+            mode = (body["params"] or {}).get("mode") or mode
+        return mode in _CAST_SINGLE[model]
+    except Exception:
+        return False
 
 
 def _keep_clean(files, owner):
@@ -1093,7 +1117,7 @@ def generate():
     asked = [os.path.basename(str(n)) for n in (body.get("refs") or [])]
     try:                                       # @Name → CAST character: name + locked description + reference sheet
         import characters
-        prompt, cast_refs = characters.expand_mentions(uid(), prompt, len(asked))
+        prompt, cast_refs = characters.expand_mentions(uid(), prompt, len(asked), single=_cast_single(model, body))
         asked += [_cast_ref(src, name) for src, name in cast_refs]
     except Exception as e:                     # noqa: BLE001
         print("[cast] @mention skipped:", e)
@@ -1155,6 +1179,8 @@ def generate():
         job["internal"] = True
         if body.get("clean"):                   # a building block of a bigger piece: no watermark on every plate
             job["clean"] = True
+        if body.get("studio_edit"):             # tool job asking for the Studio Klein edit by name (CAST); a model
+            job["studio_edit"] = True            # picked on the page is never swapped
     if getattr(g, "series_runner", False):            # submitted by the background series runner (not the page)
         job["runner"] = True
     if body.get("social") and is_owner():           # Chat → Lab → Social: finished output becomes a VIRAL-Ω draft
@@ -1610,14 +1636,25 @@ def jobs_clear():
 
 
 # ── library ────────────────────────────────────────────────────────────────
+_LIB_SCAN = [0.0, None]           # speed: one folder scan serves every request for a second
+
+
 def _lib_files():
+    now = time.time()
+    if _LIB_SCAN[1] is not None and now - _LIB_SCAN[0] < 1.0:
+        return _LIB_SCAN[1]
     out = []
-    for f in os.listdir(core.LIB):
-        k = core.kind_of(f)
-        if k in ("image", "video", "audio"):
-            p = os.path.join(core.LIB, f)
-            out.append((os.path.getmtime(p), f, k, os.path.getsize(p)))
+    with os.scandir(core.LIB) as it:                 # on Windows the listing already carries size + time: no stat per file
+        for e in it:
+            k = core.kind_of(e.name)
+            if k in ("image", "video", "audio"):
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                out.append((st.st_mtime, e.name, k, st.st_size))
     out.sort(reverse=True)
+    _LIB_SCAN[0], _LIB_SCAN[1] = now, out
     return out
 
 
@@ -1625,7 +1662,7 @@ def _lib_files():
 def library():
     kind = request.args.get("kind") or ""
     off = int(request.args.get("offset", 0))
-    n = min(200, int(request.args.get("limit", 60)))
+    n = min(1000, int(request.args.get("limit", 60)))   # 1000: the Library screen loads the catalogue in 2 calls, not 10
     ix = core.index()
     sess = request.args.get("session")             # one session's media ("" = General); no parameter = all
     items = [x for x in _lib_files() if (not kind or x[2] == kind) and mine(ix.get(x[1], {}).get("user"))
@@ -1634,6 +1671,13 @@ def library():
         {"name": f, "kind": k, "size": sz, "mtime": mt, "url": "/media/" + f,
          "thumb": "/thumb/" + f if k != "audio" else None, **{key: ix.get(f, {}).get(key) for key in ("model", "prompt", "job", "mode", "seed", "session")}}
         for mt, f, k, sz in items[off:off + n]]})
+
+
+def _keep(resp):
+    """Library files keep their name for life, so the browser may show its saved copy at once
+    (10 min without asking; after that it shows the copy and re-checks in the background)."""
+    resp.headers["Cache-Control"] = "private, max-age=600, stale-while-revalidate=2592000"
+    return resp
 
 
 def _my_file(name):
@@ -1645,7 +1689,7 @@ def media(name):
     p = core.in_dir(core.LIB, name)
     if not p or not _my_file(name):
         abort(404)
-    return send_file(p, conditional=True, as_attachment=bool(request.args.get("dl")), download_name=os.path.basename(p))
+    return _keep(send_file(p, conditional=True, as_attachment=bool(request.args.get("dl")), download_name=os.path.basename(p)))
 
 
 @app.route("/thumb/<path:name>")
@@ -1660,7 +1704,7 @@ def thumb(name):
             core.still(src, t, 480, at=None if core.kind_of(name) == "image" else 0.6)
         except Exception:
             abort(404)
-    return send_file(t, max_age=3600)
+    return _keep(send_file(t, conditional=True))
 
 
 @app.route("/api/library/<path:name>/session", methods=["POST"])
@@ -2008,7 +2052,7 @@ def _series_submit(user_id, req):
     u = users.by_id(user_id) or (users.owner() if user_id in (None, "", "owner") else None)
     if not u:
         return None, "that person no longer has an account here", False
-    body = {k: req.get(k) for k in ("model", "prompt", "refs", "override", "session", "ctlcheck", "loras", "literal", "internal", "clean")}
+    body = {k: req.get(k) for k in ("model", "prompt", "refs", "override", "session", "ctlcheck", "loras", "literal", "internal", "clean", "studio_edit")}
     body["series"] = True
     with app.test_request_context("/api/generate", method="POST", json=body):
         g.user = u

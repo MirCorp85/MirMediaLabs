@@ -118,6 +118,6 @@ def apply(files, log=None):
         ix = core.index()                              # re-read: don't clobber entries written meanwhile
         for fn in done:
             if fn in ix:
-                ix[fn]["wm"] = 1
+                ix[fn] = dict(ix[fn], wm=1)            # a copy: index() shares its entries with the cache
         core.save_json(core.INDEX_FILE, ix)
     return len(done)

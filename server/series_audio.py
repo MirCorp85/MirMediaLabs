@@ -141,7 +141,7 @@ def _words(wav, model=WHISPER_MODEL, lang=None):
     import whisper
     m = whisper.load_model(model, device="cpu")
     r = m.transcribe(_pcm16k(wav), word_timestamps=True, language=lang, fp16=False, condition_on_previous_text=False,
-                     no_speech_threshold=0.5, initial_prompt="Song lyrics.")
+                     no_speech_threshold=0.5, initial_prompt="Letra de la canción." if lang == "es" else "Song lyrics.")
     words = []
     for seg in r.get("segments") or []:
         if seg.get("no_speech_prob", 0) > 0.8 and seg.get("avg_logprob", 0) < -1.0:

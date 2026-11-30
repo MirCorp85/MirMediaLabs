@@ -92,6 +92,21 @@ function readHistory(): PastRun[] {
   }
 }
 
+// MIR MEDIA LABS: "Recent jobs" and the running job follow the user across devices. The list is mirrored to the lab
+// (/api/copycat/runs, server/copycat.py) and merged back, so a phone sees jobs the PC started and vice versa; a job
+// still running elsewhere opens its live progress view here.
+const SHARED_RUNS = BASE.replace(/\/copycat\/?$/, "") + "/api/copycat/runs";
+
+function mergeRuns(local: PastRun[], remote: unknown[]): PastRun[] {
+  const by = new Map(local.map((r) => [r.id, r] as const));
+  for (const r of remote as PastRun[]) {
+    if (!isRun(r)) continue;
+    const l = by.get(r.id);
+    by.set(r.id, l ? { ...r, ...l, status: l.status && !(l.status === "expired" && r.status) ? l.status : r.status ?? l.status, result: l.result ?? r.result } : r);
+  }
+  return [...by.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0)).slice(0, HISTORY_LENGTH);
+}
+
 type Settings = {
   mode: Mode; maxQuality: boolean; montage: boolean; resolution: Resolution; customSize: Size; hatFix: boolean; noLipSync: boolean;
   margin: Margin; target: string; editMode: EditTab; editTarget: string; biggestOnly: boolean; keepOutline: boolean; post: Post;
@@ -299,6 +314,27 @@ export function Openjutsu() {
     setHistory(readHistory());
   }, []);
 
+  // MIR MEDIA LABS: pull the shared run list now and every 20 s (a job started on another device appears here)
+  const dismissed = useRef(new Set<string>());
+  const lastPosted = useRef("");
+  useEffect(() => {
+    let stop = false;
+    const pull = () => fetch(SHARED_RUNS, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (stop || !d || !Array.isArray(d.runs)) return;
+      setHistory((list) => mergeRuns(list, d.runs));
+      const live = (d.live ?? {}) as Record<string, { status?: string }>;
+      setRun((cur) => {
+        if (cur) return cur;
+        const going = (d.runs as PastRun[]).find((r) => isRun(r) && !r.status && live[r.id]?.status === "running" && !dismissed.current.has(r.id));
+        if (going) writeRun(going);
+        return going ?? null;
+      });
+    }).catch(() => {});
+    pull();
+    const t = setInterval(pull, 20000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+
   const settings: Settings = {
     mode, maxQuality, montage, resolution, customSize, hatFix, noLipSync, margin, target, editMode, editTarget, biggestOnly, keepOutline, post,
     detailOn, detail, toneOn, tone, tonePreset, faceStyle, chunkSeconds, seed, clipSeconds, motion, steps, model, loras,
@@ -329,9 +365,14 @@ export function Openjutsu() {
 
   useEffect(() => {
     if (!restored) return;
+    const text = JSON.stringify(history);
     try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+      localStorage.setItem(HISTORY_KEY, text);
     } catch {}
+    if (text !== lastPosted.current && history.length) {          // MIR MEDIA LABS: mirror to the shared list
+      lastPosted.current = text;
+      fetch(SHARED_RUNS, { method: "POST", headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
+    }
   }, [restored, history]);
 
   // A finished job that ComfyUI later forgets keeps its finished status and file name.
@@ -676,6 +717,7 @@ export function Openjutsu() {
   }
 
   function reset() {
+    if (run) dismissed.current.add(run.id);                         // MIR MEDIA LABS: don't re-open it from the shared list
     setFormError("");
     setSetup(null);
     writeRun(null);
@@ -1190,7 +1232,7 @@ export function Openjutsu() {
             <section className="history">
               <div className="row">
                 <h2>Recent jobs</h2>
-                <button className="link" onClick={() => setHistory([])}>Clear</button>
+                <button className="link" onClick={() => { setHistory([]); fetch(SHARED_RUNS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clear: true }) }).catch(() => {}); }}>Clear</button>
               </div>
               <ul>
                 {history.map((p) => (

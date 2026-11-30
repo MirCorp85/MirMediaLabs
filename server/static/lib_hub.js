@@ -123,7 +123,7 @@
     if (loading) return loading;
     var acc = [];
     var page = function (off) {
-      return fetch('api/library?kind=&offset=' + off + '&limit=200', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      return fetch('api/library?kind=&offset=' + off + '&limit=1000', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         acc = acc.concat(j.items || []);
         if (el) { var l = $('.lh-load', el); if (l) l.textContent = 'Loading library… ' + acc.length + ' / ' + (j.total || '?'); }
         if ((j.items || []).length && acc.length < (j.total || 0)) return page(acc.length);

@@ -621,9 +621,50 @@ def _orient_canvas(a, graph, vals):
             n["inputs"]["width"], n["inputs"]["height"] = w, h
 
 
+def _orient_wh(a, vals):
+    """Apps with width + height inputs AND a video input (recast): the form defaults to a landscape 896×512, so a
+    portrait phone clip came out cropped to a band with heads cut off. Keep the person's size choice but flip it to the
+    clip's orientation; a square clip gets the short side on both."""
+    ids = {i["id"] for i in a.get("inputs") or []}
+    if not {"width", "height"} <= ids:
+        return
+    clip = next((vals.get(i["id"]) for i in a.get("inputs") or [] if i["type"] == "video"
+                 and isinstance(vals.get(i["id"]), dict) and vals[i["id"]].get("path")), None)
+    w, h = vals.get("width"), vals.get("height")
+    wh = clip and core.media_size(clip["path"])
+    if not wh or not isinstance(w, (int, float)) or not isinstance(h, (int, float)):
+        return
+    r = wh[0] / float(wh[1] or 1)
+    lo, hi = min(w, h), max(w, h)
+    vals["width"], vals["height"] = (hi, lo) if r > 1.15 else ((lo, hi) if r < 0.87 else (lo, lo))
+
+
+VIDEO_UPSCALE_MAX_SIDE = 1920
+
+
+def _cap_video_upscale(a, graph, vals):
+    """SeedVR2 video upscale (upscale-video) doubles ANY clip: a 1080×1920 phone clip became a 2160×3840 float tensor
+    (about 12 GB of RAM in VAEEncodeTiled, then 'not enough memory'). Cap the multiplier so the long side stays
+    <= 1920; a clip that is already 1080p still gets SeedVR2's detail restore at 1×."""
+    clip = next((vals.get(i["id"]) for i in a.get("inputs") or [] if i["type"] == "video"
+                 and isinstance(vals.get(i["id"]), dict) and vals[i["id"]].get("path")), None)
+    if not clip or not any(n.get("class_type") == "SeedVR2Preprocess" for n in graph.values()):
+        return
+    wh = core.media_size(clip["path"])
+    if not wh:
+        return
+    for n in graph.values():
+        ins = n.get("inputs") or {}
+        if (n.get("class_type") == "ResizeImageMaskNode" and ins.get("resize_type") == "scale by multiplier"
+                and isinstance(ins.get("resize_type.multiplier"), (int, float))):
+            cap = VIDEO_UPSCALE_MAX_SIDE / float(max(wh))
+            ins["resize_type.multiplier"] = round(max(1.0, min(float(ins["resize_type.multiplier"]), cap)), 3)
+
+
 def build(a, values, preset=None, asset=None, aliases=None, loras=None):
     """→ (graph, resolved values). asset defaults to the file's base name (dry builds / tests)."""
     vals = resolve_values(a, values)
+    _orient_wh(a, vals)
     g = apply_inputs(a, vals, workflow(a), asset or (lambda f: os.path.basename(f["path"])), preset)
     if aliases:                          # same model, other quant on this PC → point the loaders at it
         for n in g.values():
@@ -632,6 +673,7 @@ def build(a, values, preset=None, asset=None, aliases=None, loras=None):
                     n["inputs"][k] = aliases[v]
     apply_loras(a, g, loras)
     _orient_canvas(a, g, vals)
+    _cap_video_upscale(a, g, vals)
     if comfy.OUT_PREFIX:
         for n in g.values():
             if str(n.get("class_type", "")).startswith("Save") and isinstance((n.get("inputs") or {}).get("filename_prefix"), str):

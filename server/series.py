@@ -348,6 +348,15 @@ def merge(old, body):
     return d
 
 
+def quality_max():
+    """The "best quality" setting: new series render at max resolution with the full model (much slower)."""
+    return core.prefs().get("quality_max") is True
+
+
+def default_res():
+    return "max" if quality_max() else "standard"
+
+
 def _setup(b):
     """The configuration menu's choices (structure, style, length, aspect, song), validated against the presets."""
     st = b.get("structure") if presets.structure(b.get("structure")) else "musical"
@@ -355,7 +364,7 @@ def _setup(b):
            "length": max(20, min(300, int(b.get("length") or 120))),
            "aspect": b.get("aspect") if b.get("aspect") in presets.ASPECTS else "16:9",
            "clip": max(6, min(12, int(b.get("clip") or presets.CLIP_SECS))), "song": {},
-           "res": b.get("res") if b.get("res") in ("draft", "standard", "high", "max") else "standard",
+           "res": b.get("res") if b.get("res") in ("draft", "standard", "high", "max") else default_res(),
            "join": b.get("join") if b.get("join") in ("cut", "soft") else "soft",
            "flow": b.get("flow") if b.get("flow") in ("seamless", "cuts") else "seamless"}
     if motion_series:                                  # MIR MOTION pack (intro / lyrics / credits)
@@ -480,8 +489,8 @@ def lock(d):
     lk = d.get("lock") if isinstance(d.get("lock"), dict) else {}
     if not lk.get("seed"):
         lk = {"seed": int(time.time()) % 900000 + 1000, "style": su.get("style") or "animated3d",
-              "look": ps.get("look") or "auto", "res": su.get("res") or "standard", "aspect": _aspect(d),
-              "quality": "turbo8", "t": round(time.time())}
+              "look": ps.get("look") or "auto", "res": su.get("res") or default_res(), "aspect": _aspect(d),
+              "quality": "full" if quality_max() else "turbo8", "t": round(time.time())}
         d["lock"] = lk
     return lk
 
@@ -491,7 +500,7 @@ def lock_drift(d):
     lk, su = d.get("lock") or {}, d.get("setup") or {}
     if not lk:
         return []
-    now = {"style": su.get("style") or "animated3d", "res": su.get("res") or "standard", "aspect": _aspect(d)}
+    now = {"style": su.get("style") or "animated3d", "res": su.get("res") or lk.get("res") or default_res(), "aspect": _aspect(d)}
     return ["%s %s → %s" % (k, lk.get(k), v) for k, v in now.items() if lk.get(k) and lk.get(k) != v]
 
 

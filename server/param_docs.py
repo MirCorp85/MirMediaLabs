@@ -55,6 +55,9 @@ COMMON = {
 
 DOCS = {
     "h3": {
+        "variety": {"label": "Variety", "tech": "ReDiverse-FT · first-step LoRA",
+                    "desc": "Turbo renders tend to repeat the same shot on every seed. Variety gives each seed its own setting, framing and camera. Works on Turbo 4-step text and picture modes when the ReDiverse LoRA is in ComfyUI's loras folder; best with short or general prompts, little change on very detailed ones. Adds about 12 seconds per clip.",
+                    "opts": {"off": {"label": "Off"}, "on": {"label": "On", "tech": "ReDiverse"}}},
         "easycache": {"label": "Speed boost", "tech": "EasyCache",
                       "desc": "Reuses work between steps that barely change. Faster on high-step (Full quality) renders; does nothing on Turbo.",
                       "opts": {"off": {"label": "Off"}, "0.2": {"label": "Light", "tech": "0.2"}, "0.3": {"label": "Strong", "tech": "0.3"}}},
@@ -88,7 +91,9 @@ DOCS = {
                          "max": {"label": "Maximum 768p", "desc": "Sharpest; slowest and uses the most memory."}}},
         "seconds": {"label": "Clip length", "tech": "seconds", "desc": "Length of each clip, 4 to 15 seconds."},
         "quality": {"label": "Speed vs quality", "tech": "turbo LoRA / steps", "desc": "Turbo is fast; Full is slow but cleaner motion and sound.",
-                    "opts": {"turbo4": {"label": "Fastest", "tech": "4-step turbo", "desc": "Quick previews."},
+                    "opts": {"fasth3": {"label": "FastH3", "tech": "FastVideo FastH3 V2 · NVFP4 · 8 steps",
+                                        "desc": "About 1.5x faster than Turbo 8 at the same or better look; offered when its model is installed. Text, picture, first+last frame, extend, story and sing clips; reference modes (r2v, keyframes, control) use Turbo 8."},
+                             "turbo4": {"label": "Fastest", "tech": "4-step turbo", "desc": "Quick previews."},
                              "turbo8": {"label": "Fast", "tech": "8-step turbo", "desc": "The everyday default."},
                              "full": {"label": "Best quality", "tech": "20 steps, no LoRA", "desc": "Several times slower."}}},
         "seed": {"advanced": False},
@@ -370,6 +375,8 @@ OPT_DESC = {
                       "128k": "Smallest file — fine for previews and phones."},
           "upscale": _UPSCALE, "workflow": _WF},
     "h3": {
+        "variety": {"off": "Normal turbo look: seeds often land on the same shot.",
+                    "on": "Each seed picks its own scene and framing (first step steered by ReDiverse, Turbo 4-step only)."},
         "easycache": {"off": "Every step is computed in full.", "0.2": "Skips a few near-identical steps — small speed-up, safest.",
                       "0.3": "Skips more steps — biggest speed-up, may soften fine motion or audio."},
         "aspect": {"4:3": _ASPECT["4:3"], "3:4": _ASPECT["3:4"]},
