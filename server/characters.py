@@ -164,7 +164,16 @@ def _log(uid, aid, msg):
 
 
 def style_text(m):
-    return (m.get("style_prompt") or "").strip() if m.get("style") == "custom" else STYLES.get(m.get("style") or "photo", "")
+    s = m.get("style") or "photo"
+    if s == "custom":
+        return (m.get("style_prompt") or "").strip()
+    if s in STYLES:
+        return STYLES[s]
+    try:                                    # an older Series character (animated3d, clay, storybook...): its preset's look
+        import series_presets
+        return ((series_presets.style(s) or {}).get("style_prompt") or m.get("style_prompt") or "").strip()
+    except Exception:
+        return (m.get("style_prompt") or "").strip()
 
 
 def is_photo_style(m):
@@ -181,8 +190,11 @@ def card(uid, aid):
         b["state"] = "stopped"
     scores = m.get("scores") or {}
     face_scores = [v for k, v in scores.items() if k in QA_MIN and isinstance(v, (int, float))]
-    return {"id": aid, "name": m.get("name") or "", "desc": m.get("desc") or "", "style": m.get("style") or "",
-            "style_prompt": m.get("style_prompt") or "", "source": m.get("source") or "series", "v": m.get("v") or 1,
+    sty, spr = m.get("style") or "", m.get("style_prompt") or ""
+    if sty and sty not in STYLES and sty != "custom":   # an older Series look (animated3d...): shown as Custom + its words
+        sty, spr = "custom", style_text(m)
+    return {"id": aid, "name": m.get("name") or "", "desc": m.get("desc") or "", "style": sty,
+            "style_prompt": spr, "source": m.get("source") or "series", "v": m.get("v") or 1,
             "files": files, "scores": scores, "score": round(min(face_scores), 3) if face_scores else None,
             "cast_text": m.get("cast_text") or "", "lora": m.get("lora") or {}, "nc": bool(m.get("nc")),
             "kit": bool(files.get("copycat")), "build": {k: b.get(k) for k in ("state", "step", "msg", "log", "cands", "error",
@@ -766,7 +778,8 @@ def start_build(uid, aid, steps=None, only_views=None):
         raise ValueError("nothing to build")
     if m.get("v", 1) < 2:                                   # an older Series character: upgrade in place
         m.update(v=2, style=m.get("style") if m.get("style") in STYLES else "custom",
-                 style_prompt=m.get("style_prompt") or "", source=m.get("source") or "series", photos=m.get("photos") or [])
+                 style_prompt=(m.get("style_prompt") or "") if m.get("style") in STYLES else style_text(m),
+                 source=m.get("source") or "series", photos=m.get("photos") or [])
         write(p, m)
     photos = [x for x in m.get("photos") or [] if os.path.isfile(os.path.join(p, x))]
     if m.get("source") == "photos" and photos and not only_views and "views" in steps and not m.get("hero_mode"):
