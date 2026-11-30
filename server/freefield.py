@@ -621,9 +621,28 @@ def _orient_canvas(a, graph, vals):
             n["inputs"]["width"], n["inputs"]["height"] = w, h
 
 
+def _orient_wh(a, vals):
+    """Apps with width + height inputs AND a video input (recast): the form defaults to a landscape 896×512, so a
+    portrait phone clip came out cropped to a band with heads cut off. Keep the person's size choice but flip it to the
+    clip's orientation; a square clip gets the short side on both."""
+    ids = {i["id"] for i in a.get("inputs") or []}
+    if not {"width", "height"} <= ids:
+        return
+    clip = next((vals.get(i["id"]) for i in a.get("inputs") or [] if i["type"] == "video"
+                 and isinstance(vals.get(i["id"]), dict) and vals[i["id"]].get("path")), None)
+    w, h = vals.get("width"), vals.get("height")
+    wh = clip and core.media_size(clip["path"])
+    if not wh or not isinstance(w, (int, float)) or not isinstance(h, (int, float)):
+        return
+    r = wh[0] / float(wh[1] or 1)
+    lo, hi = min(w, h), max(w, h)
+    vals["width"], vals["height"] = (hi, lo) if r > 1.15 else ((lo, hi) if r < 0.87 else (lo, lo))
+
+
 def build(a, values, preset=None, asset=None, aliases=None, loras=None):
     """→ (graph, resolved values). asset defaults to the file's base name (dry builds / tests)."""
     vals = resolve_values(a, values)
+    _orient_wh(a, vals)
     g = apply_inputs(a, vals, workflow(a), asset or (lambda f: os.path.basename(f["path"])), preset)
     if aliases:                          # same model, other quant on this PC → point the loaders at it
         for n in g.values():
