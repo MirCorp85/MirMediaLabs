@@ -32,7 +32,9 @@ BASE = "/copycat"
 LOGS = os.path.join(ROOT, "logs")
 UP = "http://127.0.0.1:%d" % APP_PORT
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
-_DETACH = 0x00000008 if os.name == "nt" else 0
+# CREATE_NEW_PROCESS_GROUP, not DETACHED_PROCESS: that makes Windows ignore CREATE_NO_WINDOW, so grandchildren such as
+# the proxy's python.exe popped a visible console
+_DETACH = 0x00000200 if os.name == "nt" else 0
 _LOCK = threading.Lock()
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding",
         "upgrade", "host", "content-length", "cookie", "authorization", "origin", "x-forwarded-for", "x-forwarded-host",
