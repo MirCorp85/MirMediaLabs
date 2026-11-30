@@ -173,19 +173,20 @@ def _core():
 
 def _gpu_take():
     core = _core()
+    try:                                          # snapshot BEFORE render_lock: it offloads every GPU model
+        snap = [(m["name"], m.get("context_length")) for m in
+                core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
+    except Exception:
+        snap = []
     with _LOCK:
         held = core.rendering()
         if held and not str(held.get("job", "")).startswith("copycat"):
             return False                          # another lab render owns the GPU; ComfyUI queues us behind it
         first = not _ACTIVE
-        core.render_lock("copycat")
+        core.render_lock("copycat", offload=False)      # lock under _LOCK; offload outside it (it can take a while)
+    core.offload_gpu("copycat")
     if first:
-        try:
-            parked = [(m["name"], m.get("context_length")) for m in
-                      core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
-        except Exception:
-            parked = []
-        _PARKED[:] = parked or _PARKED
+        _PARKED[:] = snap or _PARKED
         core.evict_ollama()
         try:
             q = core.requests.get(COMFY + "/queue", timeout=5).json()
