@@ -194,6 +194,24 @@ def models(folder):
         return _MODELS_CACHE.get(folder, set())
 
 
+_DISK = {}
+
+
+def has_weight(folder, name):
+    """Is this weights file installed? The engine's own list when it has answered before (covers extra model paths),
+    else a look on disk in the model folders the lab knows (works while the engine is asleep). Cached 30 s."""
+    if name in _MODELS_CACHE.get(folder, ()):
+        return True
+    hit = _DISK.get((folder, name))
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
+    roots = [core.CONFIG.get("comfy_models") if isinstance(core.CONFIG, dict) else None,
+             os.path.join(COMFY_SHARED, "models"), os.path.join(COMFY_ROOT, "ComfyUI", "models")]
+    ok = any(r and os.path.isfile(os.path.join(r, folder, name)) for r in roots)
+    _DISK[(folder, name)] = (time.time(), ok)
+    return ok
+
+
 def status():
     if not up():
         return {"up": False, "port": None, "models": {k: None for k in WEIGHTS}}

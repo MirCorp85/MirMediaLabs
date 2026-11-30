@@ -380,9 +380,24 @@ QUALITY_MAX = {"h3": {"res": "max", "quality": "full", "easycache": "off", "swap
                "vace": {"res": "max", "swap_quality": "full"}, "qimg": {"size": "max"}, "klein": {"size": "max"}}
 
 
+FASTH3_OPT = ["fasth3", "FastH3 8-step (~1.5x faster)"]
+
+
+def fasth3_ready():
+    """FastH3 V2 is offered (and becomes the H3 default) only when its weights file is installed."""
+    try:
+        import comfy
+        import renderers
+        return comfy.has_weight("diffusion_models", renderers.FASTH3_UNET)
+    except Exception:
+        return False
+
+
 def defaults_now(model):
     """Defaults that depend on the setup: {field: default} overriding the static "def" values."""
     d = {}
+    if model == "h3" and fasth3_ready():
+        d["quality"] = "fasth3"
     try:
         if core.quality_max():
             d.update(QUALITY_MAX.get(model) or {})
@@ -400,6 +415,8 @@ def fields(model):
                 f = dict(f, opts=list(f["opts"]) + [o for o in WORKFLOWS(model) if o[0] != "builtin"])
             except Exception:
                 pass
+        if model == "h3" and f["k"] == "quality" and fasth3_ready():
+            f = dict(f, opts=[FASTH3_OPT] + list(f["opts"]))
         if f["k"] in dyn:
             f = dict(f, **{"def": dyn[f["k"]]})
         out.append(f)

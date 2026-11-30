@@ -201,7 +201,16 @@ core.apply_model_overrides(H3)
 core.apply_model_overrides(H3_FLF_LORA)
 H3_ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:3": 4 / 3, "3:4": 3 / 4, "21:9": 21 / 9}
 H3_RES = {"draft": 0.25, "standard": 0.4, "high": 0.6, "max": 0.98}
-H3_STEPS = {"turbo4": 4, "turbo8": 8, "full": 20}
+H3_STEPS = {"turbo4": 4, "turbo8": 8, "full": 20, "fasth3": 8}
+# FASTH3: FastVideo FastH3 V2 NVFP4 (13.6 GB). About 1.5x faster than turbo8 at the same or better look (48 s vs 75 s
+# per 5 s clip; sing 60 vs 95, flf2v 56 vs 103). Chain = ComfyUI template video_fastvideo_fasth3_t2v: SigmaShift 10/3 ->
+# 'comfy kitchen attention' -> BlockSparseAttention vsa 10 % -> 8 steps res_multistep simple, no LoRA.
+# Used only when the file is installed (params makes it the default then); modes not verified on FastH3 and a missing
+# file fall back to turbo8. r2v / keyframes / control run the ref2va UNET (no FastH3 version) -> turbo8.
+FASTH3 = {"unet": "fastvideo_fasth3_8step_v2_pruned_nvfp4.safetensors"}
+core.apply_model_overrides(FASTH3)
+FASTH3_UNET = FASTH3["unet"]
+FASTH3_MODES = ("t2v", "i2v", "sing", "flf2v", "extend", "story")
 # VARIETY (ReDiverse-FT, ComfyUI conversion): turbo distillation makes every seed land on the same shot; this LoRA,
 # applied in the FIRST of the 4 turbo steps only, restores seed-to-seed variety. Trained on the fl2va int8 UNET + the
 # turbo4 LoRA, so it only runs there (not turbo8 / full / ref2v). Graph = the published 4-step workflow: lcm +
@@ -225,7 +234,7 @@ H3_SHORT = {"vertical": ("aspect", "9:16"), "portrait": ("aspect", "9:16"), "squ
             "raw": ("enhance", "off"), "handheld": ("steady", "off"), "story": ("mode", "story"),
             "storyboard": ("mode", "story"), "slowmo": ("speed", "0.5"), "smooth": ("fps", "60"), "boomerang": ("loop", "boomerang"),
             "bw": ("grade", "bw"), "grain": ("grain", "light"), "xfade": ("join", "xfade"),
-            "variety": ("variety", "on"), "diverse": ("variety", "on")}
+            "variety": ("variety", "on"), "diverse": ("variety", "on"), "fasth3": ("quality", "fasth3")}
 H3_VALUE = {"seconds", "aspect", "res", "quality", "steps", "sampler", "scheduler", "seed", "style", "trim", "mode",
             "lora_strength", "ref_size", "extend", "extend_anchor", "story_secs", "camera", "shot", "motion", "look", "scene_fx",
             "lighting", "grade", "fps", "speed", "upscale", "fade", "shift_video", "shift_audio", "denoise", "ref_role",
@@ -455,6 +464,11 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
     g = dict(cond_node)
     g["unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}}
     model = ["unet", 0]
+    fast = unet == FASTH3_UNET
+    if fast:                       # FastH3 is distilled itself: no turbo LoRA, its own shift 10/3 unless the panel set one
+        lora = None
+        c = dict(c, shift_video=c.get("shift_video") if c.get("shift_video") not in ("", None) else 10.0,
+                 shift_audio=c.get("shift_audio") if c.get("shift_audio") not in ("", None) else 3.0)
     if lora and c["lora_strength"] > 0:
         g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["unet", 0], "lora_name": lora,
                                                                      "strength_model": c["lora_strength"]}}
@@ -464,6 +478,12 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
                       "shift_video": float(c["shift_video"]) if c.get("shift_video") not in ("", None) else 12.0,
                       "shift_audio": float(c["shift_audio"]) if c.get("shift_audio") not in ("", None) else 3.0}}
         model = ["shift", 0]
+    if fast:                       # official template: kitchen attention + VSA block-sparse attention (10 % kept)
+        g["attn"] = {"class_type": "ModelAttentionBackend", "inputs": {"model": model, "attention": "comfy kitchen attention"}}
+        g["bsa"] = {"class_type": "BlockSparseAttention", "inputs": {
+            "model": ["attn", 0], "selection": "vsa", "selection.keep_percent": 10.0, "start_percent": 0.2, "end_percent": 1.0,
+            "dense_blocks": "", "min_tokens": 12288, "extra_tokens": 256, "sink_conditioning": "exact_kv_and_rows", "verbose": False}}
+        model = ["bsa", 0]
     if cn:                         # Fun ControlNet-Union as a model patch: the clip follows the control video
         g["cnpatch"] = {"class_type": "ModelPatchLoader", "inputs": {"name": H3["cn_patch"]}}
         g["cnapply"] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {
@@ -486,7 +506,8 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
     g["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": cond}}
     g["noise"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
     variety = h3_variety_ok(c, lora, cn)
-    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm" if variety else c["sampler"]}}
+    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm" if variety else
+                                                               ("res_multistep" if fast else c["sampler"])}}
     g["sched"] = {"class_type": "BasicScheduler", "inputs": {"model": model, "scheduler": sched,
                                                              "steps": c["steps"], "denoise": float(c.get("denoise") or 1.0)}}
     if variety:                    # ReDiverse: step 1 on turbo4 + adapter, steps 2-4 on turbo4 (published 4-step wiring)
@@ -1202,6 +1223,17 @@ def run_h3(job):
         brief = idea + (("\n(Use this direction: %s)" % direction) if direction else "")
         return prompts.h3(core.ask, brief, int(secs or c["seconds"]), first_frame=first)
 
+    fast_unet = None
+    if c["quality"] == "fasth3":           # untested modes / missing file -> turbo8 (same steps)
+        if mode not in FASTH3_MODES:
+            log(job, "FastH3 is not verified for %s yet - rendering with Turbo 8" % mode)
+            c["quality"] = "turbo8"
+        elif FASTH3_UNET not in comfy.models("diffusion_models"):
+            log(job, "FastH3 model %s is not in ComfyUI - rendering with Turbo 8" % FASTH3_UNET)
+            c["quality"] = "turbo8"
+        else:
+            fast_unet = FASTH3_UNET
+            log(job, "engine: FastH3 V2 NVFP4 · 8 steps · block-sparse attention")
     flf = H3_FLF_LORA.get(c["quality"])
     if c.get("variety") == "on":
         if mode in H3_REF_MODES or c["quality"] != "turbo4" or int(c["steps"]) != 4:
@@ -1214,6 +1246,8 @@ def run_h3(job):
     seed = seed_of(c["seed"])
 
     def render(node, unet, lora, guide=None, tag="seg"):
+        if fast_unet and unet == H3["unet"]:
+            unet = fast_unet
         entry, dt_ = comfy.run(h3_graph(node, unet, lora, c, seed + len(segments), sched, silent, guide), "video", job)
         out = _tmp(tag)
         comfy.fetch(entry, out)
