@@ -174,6 +174,8 @@ MODELS = {
              "step": 0.05, "group": "Engine & sampler"},
             {"k": "easycache", "label": "EasyCache (skip similar steps)", "type": "select", "def": "0.3", "group": "Engine & sampler",
              "opts": [["off", "off"], ["0.2", "light (0.2)"], ["0.3", "strong (0.3) — Full 20-step ~30% faster, same look"]]},
+            {"k": "variety", "label": "Variety (ReDiverse)", "type": "select", "def": "off", "group": "Engine & sampler",
+             "opts": [["off", "off"], ["on", "on — different shots per seed (Turbo 4-step only, ~+12 s)"]]},
             {"k": "shift_video", "label": "Sigma shift · video (blank = model default)", "type": "number", "def": "",
              "min": 0.5, "max": 30.0, "step": 0.5, "group": "Engine & sampler"},
             {"k": "shift_audio", "label": "Sigma shift · audio (blank = model default)", "type": "number", "def": "",
@@ -372,15 +374,51 @@ LOCK = None        # set by the server: LOCK(uid) → True = this person may not
 WORKFLOWS = None   # set by the server: WORKFLOWS(model) → [[id, label], …] (custom ComfyUI workflows)
 
 
+# Settings → "Max quality (slower, more VRAM)": these defaults move to the best settings. Only the defaults change;
+# values someone saved in a ⚙ panel are kept as they are.
+QUALITY_MAX = {"h3": {"res": "max", "quality": "full", "easycache": "off", "swap_quality": "full"},
+               "vace": {"res": "max", "swap_quality": "full"}, "qimg": {"size": "max"}, "klein": {"size": "max"}}
+
+
+FASTH3_OPT = ["fasth3", "FastH3 8-step (~1.5x faster)"]
+
+
+def fasth3_ready():
+    """FastH3 V2 is offered (and becomes the H3 default) only when its weights file is installed."""
+    try:
+        import comfy
+        import renderers
+        return comfy.has_weight("diffusion_models", renderers.FASTH3_UNET)
+    except Exception:
+        return False
+
+
+def defaults_now(model):
+    """Defaults that depend on the setup: {field: default} overriding the static "def" values."""
+    d = {}
+    if model == "h3" and fasth3_ready():
+        d["quality"] = "fasth3"
+    try:
+        if core.quality_max():
+            d.update(QUALITY_MAX.get(model) or {})
+    except Exception:
+        pass
+    return d
+
+
 def fields(model):
-    """The model's fields with dynamic options (custom workflows) filled in."""
-    out = []
+    """The model's fields with dynamic options (custom workflows) and setup-dependent defaults filled in."""
+    out, dyn = [], defaults_now(model)
     for f in MODELS[model]["fields"]:
         if f.get("dyn") == "workflows" and WORKFLOWS:
             try:
                 f = dict(f, opts=list(f["opts"]) + [o for o in WORKFLOWS(model) if o[0] != "builtin"])
             except Exception:
                 pass
+        if model == "h3" and f["k"] == "quality" and fasth3_ready():
+            f = dict(f, opts=[FASTH3_OPT] + list(f["opts"]))
+        if f["k"] in dyn:
+            f = dict(f, **{"def": dyn[f["k"]]})
         out.append(f)
     return out
 

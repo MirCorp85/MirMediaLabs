@@ -71,8 +71,9 @@ def attached_text(paths):
 def ffmpeg(args, timeout=300):
     if not os.path.isfile(core.FFMPEG):
         raise RuntimeError("ffmpeg not found at %s" % core.FFMPEG)
-    r = subprocess.run([core.FFMPEG, "-y", "-v", "error"] + args, capture_output=True, text=True,
-                       timeout=timeout, creationflags=core.NO_WINDOW)
+    r = subprocess.run([core.FFMPEG, "-nostdin", "-y", "-v", "error"] + args, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=timeout, creationflags=core.NO_WINDOW)   # no stdin: a parent with
+                                                                                                  # an invalid one = WinError 6
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: %s" % (r.stderr or "")[-300:])
 
@@ -200,7 +201,30 @@ core.apply_model_overrides(H3)
 core.apply_model_overrides(H3_FLF_LORA)
 H3_ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:3": 4 / 3, "3:4": 3 / 4, "21:9": 21 / 9}
 H3_RES = {"draft": 0.25, "standard": 0.4, "high": 0.6, "max": 0.98}
-H3_STEPS = {"turbo4": 4, "turbo8": 8, "full": 20}
+H3_STEPS = {"turbo4": 4, "turbo8": 8, "full": 20, "fasth3": 8}
+# FASTH3: FastVideo FastH3 V2 NVFP4 (13.6 GB). About 1.5x faster than turbo8 at the same or better look (48 s vs 75 s
+# per 5 s clip; sing 60 vs 95, flf2v 56 vs 103). Chain = ComfyUI template video_fastvideo_fasth3_t2v: SigmaShift 10/3 ->
+# 'comfy kitchen attention' -> BlockSparseAttention vsa 10 % -> 8 steps res_multistep simple, no LoRA.
+# Used only when the file is installed (params makes it the default then); modes not verified on FastH3 and a missing
+# file fall back to turbo8. r2v / keyframes / control run the ref2va UNET (no FastH3 version) -> turbo8.
+FASTH3 = {"unet": "fastvideo_fasth3_8step_v2_pruned_nvfp4.safetensors"}
+core.apply_model_overrides(FASTH3)
+FASTH3_UNET = FASTH3["unet"]
+FASTH3_MODES = ("t2v", "i2v", "sing", "flf2v", "extend", "story")
+# VARIETY (ReDiverse-FT, ComfyUI conversion): turbo distillation makes every seed land on the same shot; this LoRA,
+# applied in the FIRST of the 4 turbo steps only, restores seed-to-seed variety. Trained on the fl2va int8 UNET + the
+# turbo4 LoRA, so it only runs there (not turbo8 / full / ref2v). Graph = the published 4-step workflow: lcm +
+# SplitSigmas(1), step 1 turbo4+ReDiverse, steps 2-4 turbo4 only, same noise. About +12 s per clip.
+H3_RD_LORA = "rediverse_ft_h3_vanilla_comfyui.safetensors"
+
+
+def h3_variety_ok(c, lora, cn=None):
+    """True when the Variety toggle can apply to this render (turbo4 frame/text modes, adapter installed)."""
+    return (c.get("variety") == "on" and c.get("quality") == "turbo4" and int(c.get("steps") or 0) == 4 and not cn
+            and lora == H3_FLF_LORA["turbo4"] and float(c.get("lora_strength") or 0) > 0
+            and H3_RD_LORA in comfy.models("loras"))
+
+
 H3_SHORT = {"vertical": ("aspect", "9:16"), "portrait": ("aspect", "9:16"), "square": ("aspect", "1:1"),
             "landscape": ("aspect", "16:9"), "wide": ("aspect", "16:9"), "cinema": ("aspect", "21:9"),
             "silent": ("audio", "off"), "mute": ("audio", "off"), "fast": ("quality", "turbo4"),
@@ -209,7 +233,8 @@ H3_SHORT = {"vertical": ("aspect", "9:16"), "portrait": ("aspect", "9:16"), "squ
             "t2v": ("mode", "t2v"), "i2v": ("mode", "i2v"), "sing": ("mode", "sing"), "lipsync": ("mode", "sing"), "flf2v": ("mode", "flf2v"), "r2v": ("mode", "r2v"),
             "raw": ("enhance", "off"), "handheld": ("steady", "off"), "story": ("mode", "story"),
             "storyboard": ("mode", "story"), "slowmo": ("speed", "0.5"), "smooth": ("fps", "60"), "boomerang": ("loop", "boomerang"),
-            "bw": ("grade", "bw"), "grain": ("grain", "light"), "xfade": ("join", "xfade")}
+            "bw": ("grade", "bw"), "grain": ("grain", "light"), "xfade": ("join", "xfade"),
+            "variety": ("variety", "on"), "diverse": ("variety", "on"), "fasth3": ("quality", "fasth3")}
 H3_VALUE = {"seconds", "aspect", "res", "quality", "steps", "sampler", "scheduler", "seed", "style", "trim", "mode",
             "lora_strength", "ref_size", "extend", "extend_anchor", "story_secs", "camera", "shot", "motion", "look", "scene_fx",
             "lighting", "grade", "fps", "speed", "upscale", "fade", "shift_video", "shift_audio", "denoise", "ref_role",
@@ -253,7 +278,7 @@ def h3_settings(raw, cfg):
     if m:
         words["seconds"] = m.group(1)
         text = re.sub(DUR_WORD + r"( long)?", "", text, count=1, flags=re.I)
-    defaults = {f["k"]: f["def"] for f in params.MODELS["h3"]["fields"]}
+    defaults = {f["k"]: f["def"] for f in params.fields("h3")}
     merged = dict(cfg)
     for k, v in words.items():
         if str(cfg.get(k)) == str(defaults.get(k)):
@@ -270,6 +295,21 @@ def h3_dims(mp, aspect):
     ar = H3_ASPECTS[aspect]
     w = (mp * 1_000_000 * ar) ** 0.5
     return max(256, int(round(w / 32)) * 32), max(256, int(round(w / ar / 32)) * 32)
+
+
+def _fill_frame(job, path, w, h):
+    """H3's first/last-frame inputs are STRETCHED to the clip size, so a 3:4 selfie in a 9:16 clip came out squashed.
+    Crop-to-fill instead: centred across, a little above centre down (keeps the head).
+    Same shape already (within 2 %) -> the picture as it is."""
+    wh = core.media_size(path)
+    if not wh or not wh[1] or abs(wh[0] / wh[1] - w / float(h)) < 0.02 * (w / float(h)):
+        return path
+    out = os.path.join(core.DATA, "tmp", "fill_%s_%dx%d_%s.png" % (job.get("id", "x"), w, h, os.path.basename(path).rsplit(".", 1)[0]))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    ffmpeg(["-i", path, "-vf", "scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d:(iw-%d)/2:(ih-%d)*0.35"
+            % (w, h, w, h, w, h), "-frames:v", "1", out], 120)
+    log(job, "picture %dx%d cropped to fill %dx%d (not stretched)" % (wh[0], wh[1], w, h))
+    return out
 
 
 def h3_frames(secs):
@@ -424,6 +464,11 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
     g = dict(cond_node)
     g["unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}}
     model = ["unet", 0]
+    fast = unet == FASTH3_UNET
+    if fast:                       # FastH3 is distilled itself: no turbo LoRA, its own shift 10/3 unless the panel set one
+        lora = None
+        c = dict(c, shift_video=c.get("shift_video") if c.get("shift_video") not in ("", None) else 10.0,
+                 shift_audio=c.get("shift_audio") if c.get("shift_audio") not in ("", None) else 3.0)
     if lora and c["lora_strength"] > 0:
         g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["unet", 0], "lora_name": lora,
                                                                      "strength_model": c["lora_strength"]}}
@@ -433,6 +478,12 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
                       "shift_video": float(c["shift_video"]) if c.get("shift_video") not in ("", None) else 12.0,
                       "shift_audio": float(c["shift_audio"]) if c.get("shift_audio") not in ("", None) else 3.0}}
         model = ["shift", 0]
+    if fast:                       # official template: kitchen attention + VSA block-sparse attention (10 % kept)
+        g["attn"] = {"class_type": "ModelAttentionBackend", "inputs": {"model": model, "attention": "comfy kitchen attention"}}
+        g["bsa"] = {"class_type": "BlockSparseAttention", "inputs": {
+            "model": ["attn", 0], "selection": "vsa", "selection.keep_percent": 10.0, "start_percent": 0.2, "end_percent": 1.0,
+            "dense_blocks": "", "min_tokens": 12288, "extra_tokens": 256, "sink_conditioning": "exact_kv_and_rows", "verbose": False}}
+        model = ["bsa", 0]
     if cn:                         # Fun ControlNet-Union as a model patch: the clip follows the control video
         g["cnpatch"] = {"class_type": "ModelPatchLoader", "inputs": {"name": H3["cn_patch"]}}
         g["cnapply"] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {
@@ -454,11 +505,22 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
         cond = ["guide", 0]
     g["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": cond}}
     g["noise"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
-    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": c["sampler"]}}
+    variety = h3_variety_ok(c, lora, cn)
+    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm" if variety else
+                                                               ("res_multistep" if fast else c["sampler"])}}
     g["sched"] = {"class_type": "BasicScheduler", "inputs": {"model": model, "scheduler": sched,
                                                              "steps": c["steps"], "denoise": float(c.get("denoise") or 1.0)}}
-    g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
-                   "sampler": ["sampler", 0], "sigmas": ["sched", 0], "latent_image": ["cond", 1]}}
+    if variety:                    # ReDiverse: step 1 on turbo4 + adapter, steps 2-4 on turbo4 (published 4-step wiring)
+        g["rd"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model, "lora_name": H3_RD_LORA, "strength_model": 1.0}}
+        g["guider_rd"] = {"class_type": "BasicGuider", "inputs": {"model": ["rd", 0], "conditioning": cond}}
+        g["split"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["sched", 0], "step": 1}}
+        g["s1"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider_rd", 0],
+                   "sampler": ["sampler", 0], "sigmas": ["split", 0], "latent_image": ["cond", 1]}}
+        g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
+                       "sampler": ["sampler", 0], "sigmas": ["split", 1], "latent_image": ["s1", 0]}}
+    else:
+        g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
+                       "sampler": ["sampler", 0], "sigmas": ["sched", 0], "latent_image": ["cond", 1]}}
     g["dec"] = {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vvae", 0]}}
     vin = {"images": ["dec", 0], "fps": 24}
     if cn and cn.get("mask"):      # masked replacement: H3's subject pasted onto the ORIGINAL frames — the rest stays pixel-exact
@@ -1097,6 +1159,8 @@ def run_h3(job):
     aspect = aspect or "16:9"
     sched = c["scheduler"] if c["scheduler"] != "auto" else ("beta" if mode == "r2v" and c["quality"] == "full" else "simple")
     w, h = h3_dims(c["mp"], aspect)
+    if imgs and mode in ("i2v", "sing", "flf2v", "story", "t2v", "auto"):
+        imgs = [_fill_frame(job, p_, w, h) for p_ in imgs]
     length = h3_frames(c["seconds"])
     # attached audio in a reference mode = an <Audio N> reference H3 hears and generates with (official ref2va), not a mux
     ref_auds = auds[:3] if (mode in H3_REF_MODES and c["soundtrack"] in ("auto", "reference")) else []
@@ -1159,11 +1223,31 @@ def run_h3(job):
         brief = idea + (("\n(Use this direction: %s)" % direction) if direction else "")
         return prompts.h3(core.ask, brief, int(secs or c["seconds"]), first_frame=first)
 
+    fast_unet = None
+    if c["quality"] == "fasth3":           # untested modes / missing file -> turbo8 (same steps)
+        if mode not in FASTH3_MODES:
+            log(job, "FastH3 is not verified for %s yet - rendering with Turbo 8" % mode)
+            c["quality"] = "turbo8"
+        elif FASTH3_UNET not in comfy.models("diffusion_models"):
+            log(job, "FastH3 model %s is not in ComfyUI - rendering with Turbo 8" % FASTH3_UNET)
+            c["quality"] = "turbo8"
+        else:
+            fast_unet = FASTH3_UNET
+            log(job, "engine: FastH3 V2 NVFP4 · 8 steps · block-sparse attention")
     flf = H3_FLF_LORA.get(c["quality"])
+    if c.get("variety") == "on":
+        if mode in H3_REF_MODES or c["quality"] != "turbo4" or int(c["steps"]) != 4:
+            log(job, "variety works on Turbo 4-step text/picture modes only - rendering without it")
+        elif H3_RD_LORA not in comfy.models("loras"):
+            log(job, "variety adapter %s is not in ComfyUI loras - rendering without it" % H3_RD_LORA)
+        else:
+            log(job, "variety on: each seed gets its own shot (ReDiverse, step 1 of 4)")
     segments, drops, prompts_used = [], [], []
     seed = seed_of(c["seed"])
 
     def render(node, unet, lora, guide=None, tag="seg"):
+        if fast_unet and unet == H3["unet"]:
+            unet = fast_unet
         entry, dt_ = comfy.run(h3_graph(node, unet, lora, c, seed + len(segments), sched, silent, guide), "video", job)
         out = _tmp(tag)
         comfy.fetch(entry, out)
@@ -1910,6 +1994,7 @@ def run_music3(job):
         if mm:
             caption = mm.group(1).strip()
     prepare_gpu(job)
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     order = MUSIC["dit"] if c["model"] == "fp16" else MUSIC["dit"][::-1]
     dit = next((d for d in order if d in have), None)
@@ -1957,6 +2042,7 @@ def qimg_render(job, prompt, c, aspect, steps, seed, ref_imgs, tag):
     n = len(ref_imgs or [])
     res = int(c["edit_res"]) if c["edit_res"] != "auto" else (1024 if n <= 2 else 896 if n <= 3 else 768 if n <= 5 else 640 if n <= 7 else 512)
     cfg = float(c["cfg"])
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     dit = QIMG["turbo"] if c.get("model") == "turbo" and (not have or QIMG["turbo"] in have) else QIMG["dit"]
     g = {
@@ -2051,7 +2137,10 @@ def run_qimg(job):
         name = save(entry, "cutout", ".png", job, {"mode": "cutout", "engine": "BiRefNet"})
         name = _ai_upscale_image(job, name, c) or name
         return {"files": [name], "text": "BiRefNet · background removed (transparent PNG) · %.1f s" % (time.time() - t0)}
-    if mode == "edit" and len(pics) == 1 and _studio_ready("edit"):    # FLUX-3 Klein replaced the Qwen single-photo edit
+    # The model picked is the one used: Qwen-Image picked = Qwen-Image renders (its LoRAs apply). A single-photo edit
+    # is no longer swapped to FLUX-3 Klein behind the person's back; only an internal tool job that asks for it by
+    # name (job["studio_edit"], e.g. CAST) uses the Studio Klein edit.
+    if mode == "edit" and len(pics) == 1 and job.get("studio_edit") and _studio_ready("edit"):
         try:
             prepare_gpu(job)
             return _studio_image_edit(job, text, pics[0], c, seed)
@@ -2059,6 +2148,7 @@ def run_qimg(job):
             raise
         except Exception as e:
             log(job, "FLUX-3 Klein edit failed (%s) — Qwen edit instead" % str(e)[:300])
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if comfy.models("diffusion_models") and QIMG["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("Qwen-Image 2.1 weights missing in ComfyUI models/diffusion_models")
     if mode == "cutout":
@@ -2211,6 +2301,10 @@ def run_ace(job):
                       "", tags, flags=re.I).strip(" ,.") or "same song, polished studio mix"
     lyrics = lyrics or "[instrumental]"
     bpm, key = bpm or 120, key or "C major"
+    # the node takes exactly "<Note> major|minor": the tag writer sometimes answers "C Major" / "A min" and ComfyUI rejected the whole graph
+    km = re.match(r"^\s*([A-Ga-g])\s*(#|b|sharp|flat)?\s*(maj(?:or)?|min(?:or)?|m)?\s*$", str(key), re.I)
+    key = "%s%s %s" % (km.group(1).upper(), {"sharp": "#", "flat": "b"}.get((km.group(2) or "").lower(), km.group(2) or ""),
+                       "minor" if (km.group(3) or "major").lower() in ("m", "min", "minor") else "major") if km else "C major"
     source = auds[0] if auds else None
     if source:
         secs = min(media_seconds(source) or secs, 300.0)
@@ -2218,6 +2312,7 @@ def run_ace(job):
     st = max(0.05, min(1.0, float(st)))
     codes = (mode == "text") if c["codes"] == "auto" else c["codes"] == "on"
     prepare_gpu(job)
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if ACE["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("ACE-Step 1.5 XL weights missing in ComfyUI models/diffusion_models")
     timbre = {"cover": "self", "voice": auds[1] if len(auds) > 1 else None}.get(mode)
@@ -2325,6 +2420,7 @@ def run_klein(job):
         if mode == "generate":
             raise RuntimeError("describe the image to generate")
         text = "Improve this image: sharper detail, better lighting, keep the subject identical"
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if comfy.models("diffusion_models") and KLEIN["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("FLUX-3 Klein weights missing in ComfyUI models/diffusion_models")
     bw, bh = QIMG_ASPECT.get(aspect, (1024, 1024))
@@ -2389,6 +2485,7 @@ def run_ltx(job):
 
 
 def _layered_graph(pic, prompt, layers, steps, seed):
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     dit = next((x for x in LAYERED["dit"].split("|") if x in have), LAYERED["dit"].split("|")[-1])
     return {

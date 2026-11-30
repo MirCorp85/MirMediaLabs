@@ -107,3 +107,11 @@ body.lc-side #lc-sidetab.shut:hover{color:var(--acc)}
 @media (max-width:860px){body.labc nav.tabs{overflow-x:auto!important;justify-content:flex-start!important;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   body.labc nav.tabs::-webkit-scrollbar{display:none}
   body.labc nav.tabs button{flex:0 0 62px!important;min-width:62px!important;white-space:nowrap}}
+/* phone: LIBRARY tab shows the library card (it lives in the left column, which the phone layout hides; the old
+   rule showed the right column = production timeline, so the tab came up blank) */
+@media (max-width: 860px) {
+  body.labc[data-tab=library] .main > .col.center, body.labc[data-tab=library] .main > .col.right { display: none !important }
+  body.labc[data-tab=library] .main > .col.left { display: flex !important; flex: 1 1 auto; flex-direction: column; min-height: 0; width: 100%; max-width: 100vw }
+  body.labc[data-tab=library] .col.left > .card.lib { display: flex !important; flex: 1; min-height: 0; flex-direction: column }
+  body.labc[data-tab=library] .col.left > .card.lib .grid { flex: 1; overflow: auto }
+}

@@ -91,7 +91,7 @@ def _reaper():
 
 def ref_for(voice):
     """A clean Kokoro sample of the picker voice → the timbre Chatterbox clones."""
-    from . import tts
+    import tts
     os.makedirs(CACHE, exist_ok=True)
     out = os.path.join(CACHE, "ref_%s.wav" % voice)
     if not os.path.isfile(out):
@@ -112,7 +112,7 @@ def gpu_lock(on=True):
 
 def say(text, voice, ex=0.6, cfg=0.4):
     """→ path of a WAV of `text` in `voice`, acted with exaggeration `ex` (cached)."""
-    from . import tts
+    import tts
     text = tts.clean(text)
     if not text:
         raise ValueError("nothing to say")
@@ -125,7 +125,11 @@ def say(text, voice, ex=0.6, cfg=0.4):
     ref = ref_for(voice)
     with _LOCK:
         if not _P["proc"] or _P["proc"].poll() is not None:
-            _start()
+            try:
+                _start()
+            except RuntimeError:                 # the first load can lose a race for VRAM: try once more
+                time.sleep(6)
+                _start()
         _P["used"] = time.time()
         p = _P["proc"]
         p.stdin.write(json.dumps({"text": text, "ref": ref, "ex": ex, "cfg": cfg, "out": out}) + "\n")

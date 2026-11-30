@@ -1091,7 +1091,7 @@ canvas.mb-dna{display:block;width:100%;height:40px;margin-top:6px}
 .wfrow{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:6px 10px;border:1px solid var(--line);border-radius:9px}
 .wfrow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wfrow small{color:var(--faint)}
 </style>
-<link rel="stylesheet" href="static/lab_c.css?v=202611021200">
+<link rel="stylesheet" href="static/lab_c.css?v=202611301200">
 </head>
 <body data-tab="create">
 <script>/* CREATE CENTER from the first paint (lab_c.js finishes the dock at the end of the page) */try{if(!/[?&]classic=1/.test(location.search)&&localStorage.getItem('mml.layout')!=='classic')document.body.classList.add('labc')}catch(e){document.body.classList.add('labc')}</script>
@@ -1515,8 +1515,23 @@ function acItems(q){
   return items.filter(i=>i.k.startsWith(q)).slice(0,12)}
 function runOrInsert(k){if(CLIENT_CMDS.includes(k)){$('#prompt').value=k;go();return}
   $('#prompt').value=k+' ';autosize();if(innerWidth<=860)setTab('create');$('#prompt').focus()}
+// @Name: CAST characters - the server swaps @Coach for the character + its reference sheet
+var CASTN={t:0,list:[]};
+function castNames(){if(Date.now()-CASTN.t<60000)return;CASTN.t=Date.now();
+  api('api/char').then(d=>{CASTN.list=(d.characters||[]).filter(c=>c.name&&c.files&&(c.files.ref_sheet||c.files.copycat||c.files.front||c.files.hero)).map(c=>({name:c.name,sheet:!!c.files.ref_sheet}));acUpdate()}).catch(()=>{})}
+function acMention(){
+  const t=$('#prompt'),pos=t.selectionStart??t.value.length,m=t.value.slice(0,pos).match(/(^|\s)@([\w-]*)$/);
+  if(!m)return false;castNames();
+  const key=s=>s.toLowerCase().replace(/[^a-z0-9]/g,''),q=key(m[2]),it=CASTN.list.filter(c=>key(c.name).startsWith(q)).slice(0,8);
+  if(!it.length){closeAC();return true}
+  acSel=0;$('#ac').innerHTML=it.map((c,n)=>`<button data-n="${esc(c.name)}" class="${n?'':'sel'}"><code>@${esc(c.name.replace(/\s+/g,''))}</code><span>CAST character${c.sheet?' · reference sheet attached':''}</span></button>`).join('');
+  $('#ac').classList.add('open');
+  $$('#ac button').forEach(b=>b.onclick=()=>{closeAC();const v=t.value,start=pos-m[2].length-1,tag='@'+b.dataset.n.replace(/\s+/g,'')+' ';
+    t.value=v.slice(0,start)+tag+v.slice(pos);t.selectionStart=t.selectionEnd=start+tag.length;autosize();t.focus()});
+  return true}
 function acUpdate(){
   const v=$('#prompt').value;
+  if(acMention())return;
   if(!v.startsWith('/')||/\s/.test(v))return closeAC();
   const it=acItems(v.toLowerCase());if(!it.length)return closeAC();
   acSel=0;$('#ac').innerHTML=it.map((i,n)=>`<button data-k="${esc(i.k)}" class="${n?'':'sel'}"><code>${esc(i.k)} ${esc(i.a)}</code><span>${esc(i.d)}</span></button>`).join('');
@@ -2108,6 +2123,8 @@ function settingsPart(part){part=part||'general';
   $('#s-body').innerHTML=part!=='general'?'':`<div class="fld wide"><label>MirAI's model — the director, chat and prompt writer</label><div style="display:flex;gap:10px;align-items:center"><code id="eng-now">${esc((s.engine||{}).model||'')}</code><button class="btn sm" type="button" onclick="openSettings('ai')">Change in AI models…</button></div></div>
     <div class="fld wide"><label>Live render viewer — watch ComfyUI's picture form step by step in the job card</label>
       <select id="lpv"><option value="sharp">Sharp — near-final previews (small extra GPU work)</option><option value="fast">Fast — rough colour preview, no extra cost</option><option value="off">Off</option></select></div>
+    <div class="fld wide"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="qmax" style="width:auto"> Max quality (slower, more VRAM)</label>
+      <div style="color:var(--dim);font-size:12px">New ⚙ defaults use the best settings: H3 max resolution and full 20 steps, max-size pictures. Values you saved in a ⚙ panel stay as they are.</div></div>
     `;if(part==='system')$('#s-body').innerHTML=`<div class="kv">
       <div>GPU engine: <code>${c.up?'ComfyUI '+esc(c.version)+' on :'+c.port:'offline'}</code> ${c.up?'':'<button class="btn sm" id="eng-start">Start it</button>'}</div>
       ${c.vram&&c.vram.total?`<div>VRAM free: <code>${(c.vram.free/1e9).toFixed(1)} / ${(c.vram.total/1e9).toFixed(1)} GB</code></div>`:''}
@@ -2118,9 +2135,11 @@ function settingsPart(part){part=part||'general';
   if(part==='system')$('#s-body').insertAdjacentHTML('beforeend','<p style="color:var(--dim)">Live PC meters are in the corner card on this PC.</p>'+(ME.role==='owner'?'<button class="btn" onclick="MUSE.offload()">'+MI.html('power')+' Offload all AI models — free the GPU and RAM now</button>':''));
   $('#s-ft').innerHTML=part==='general'&&ME.role==='owner'?`<span style="flex:1"></span><button class="btn pri" id="eng-save">Save</button>`:'';
   if(ME.role!=='owner'&&$('#eng')){$('#eng').disabled=true}
-  api('/api/settings').then(r=>{if($('#lpv')&&r.live_preview)$('#lpv').value=r.live_preview}).catch(()=>{});
+  api('/api/settings').then(r=>{if($('#lpv')&&r.live_preview)$('#lpv').value=r.live_preview;if($('#qmax'))$('#qmax').checked=!!r.quality_max}).catch(()=>{});
   if(ME.role!=='owner'&&$('#lpv'))$('#lpv').disabled=true;
-  if($('#eng-save'))$('#eng-save').onclick=async()=>{await api('/api/settings',{method:'POST',body:JSON.stringify({live_preview:$('#lpv').value})});toast('Saved');closeSheet();pollStatus()};
+  if(ME.role!=='owner'&&$('#qmax'))$('#qmax').disabled=true;
+  if($('#eng-save'))$('#eng-save').onclick=async()=>{await api('/api/settings',{method:'POST',body:JSON.stringify({live_preview:$('#lpv').value,quality_max:!!($('#qmax')&&$('#qmax').checked)})});
+    try{const mm=await api('/api/models');for(const x in mm)MODELS[x]=mm[x]}catch(e){}toast('Saved');closeSheet();pollStatus()};
   if(part==='ai'&&!ME.host&&ME.role!=='owner')$('#s-body').innerHTML='<p style="color:var(--dim)">AI models are chosen by the host of this lab.</p>';
   if(part==='ai'&&ME.host){$('#s-body').insertAdjacentHTML('beforeend','<div id="cb-slot"></div>');cloudCard()}   // cloud brain: host PC only
   if(part==='ai'&&ME.role==='owner'){$('#s-body').insertAdjacentHTML('beforeend','<div id="civ-slot"></div>');
@@ -2779,7 +2798,7 @@ window.addEventListener('message',function(e){var d=e.data||{};
 });
 </script>
 <script src="static/lab_c.js?v=202611051800"></script>
-<script src="static/lib_hub.js?v=202611051800"></script>
+<script src="static/lib_hub.js?v=202611301200"></script>
 <script type="module" src="static/muse_orb.js"></script>
 <script src="static/muse_voice.js?v=talk1"></script>
 <script src="static/settings_hub.js"></script>

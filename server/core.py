@@ -299,6 +299,11 @@ def prefs():
     return load_json(PREFS_FILE, {})
 
 
+def quality_max():
+    """Settings → "Max quality": new ⚙ defaults favour the best output over speed (values someone saved stay)."""
+    return bool(prefs().get("quality_max"))
+
+
 def save_pref(key, value):
     p = prefs()
     p[key] = value
@@ -308,8 +313,30 @@ def save_pref(key, value):
 
 
 # ── library index (output file → model / prompt / job) ─────────────────────
+# The index used to be parsed from disk on every call (once per thumbnail, once per library page). Now it is parsed
+# only when the file on disk changed (size + modified time). index() hands out a copy because callers add to it and
+# save; nested entries are shared, so copy an entry before changing it.
+_JSON_SEEN = {}                  # path -> ((mtime_ns, size), parsed)
+
+
+def _json_cached(path):
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    hit = _JSON_SEEN.get(path)
+    if hit and hit[0] == sig:
+        return hit[1]
+    data = load_json(path, {})
+    if not isinstance(data, dict):
+        data = {}
+    _JSON_SEEN[path] = (sig, data)
+    return data
+
+
 def index():
-    return load_json(INDEX_FILE, {})
+    return dict(_json_cached(INDEX_FILE))
 
 
 def index_add(name, meta):
@@ -418,7 +445,7 @@ def ensure_ollama(wait=60):
             import platform_util as pu
             try:
                 subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, **pu.detached_kwargs())
+                                 stderr=subprocess.DEVNULL, **pu.hidden_tree_kwargs())   # its runners open no consoles
                 print("Ollama was not running - started it: %s" % cmd[0])
             except OSError as e:
                 print("could not start Ollama: %s" % e)
@@ -771,12 +798,75 @@ RENDER_LOCK = os.path.join(DATA, "rendering.lock")
 RENDER_LOCK_MAX_S = 3 * 3600                    # a lock older than this is stale (crash) and ignored
 
 
-def render_lock(job_id=""):
+def render_lock(job_id="", offload=True):
+    """Take the GPU for a render. offload=True also clears every local model holding VRAM (offload_gpu); a caller that
+    must snapshot what is loaded first passes offload=False and calls offload_gpu() itself."""
     try:
         with open(RENDER_LOCK, "w", encoding="utf-8") as f:
             json.dump({"job": job_id, "t": time.time(), "pid": os.getpid()}, f)
     except OSError:
         pass
+    if offload:
+        offload_gpu(job_id)
+    _start_render_guard()
+
+
+# RENDER GUARD: offloading once at the start isn't enough. A background caller that ignores gpu_wait() can pull an LLM
+# back into memory mid-render, and ComfyUI then fails with "MemoryError: cannot allocate memory". While the lock
+# exists, evict any Ollama model that comes back, every 10 s.
+_GUARD = {"t": None}
+GUARD_EVERY_S = 10
+
+
+def _evict_quiet(base):
+    try:
+        for m in requests.get(base + "/api/ps", timeout=3).json().get("models", []):
+            requests.post(base + "/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=20)
+            print("[gpu] render guard: evicted %s (reloaded mid-render)" % m["name"])
+    except Exception:
+        pass
+
+
+def _render_guard():
+    try:
+        while rendering():
+            _evict_quiet(OLLAMA)
+            time.sleep(GUARD_EVERY_S)
+    finally:
+        _GUARD["t"] = None
+
+
+def _start_render_guard():
+    t = _GUARD["t"]
+    if t is not None and t.is_alive():
+        return
+    t = threading.Thread(target=_render_guard, name="render-guard", daemon=True)
+    _GUARD["t"] = t
+    t.start()
+
+
+def offload_gpu(why=""):
+    """When a render starts, every local model holding VRAM offloads: Ollama models, the expressive narrator worker,
+    and ComfyUI's idle cache (never while it is executing a prompt). → list of what was offloaded."""
+    done = []
+    evict_ollama()
+    done.append("ollama")
+    try:
+        import tts_expressive as _tx
+        _tx.unload()
+        done.append("tts-expressive")
+    except Exception:
+        pass
+    try:
+        import comfy as _c
+        q = requests.get(_c.BASE + "/queue", timeout=3).json()
+        if not (q.get("queue_running") or q.get("queue_pending")):
+            requests.post(_c.BASE + "/free", json={"unload_models": True, "free_memory": True}, timeout=30)
+            done.append("comfy-cache")
+    except Exception:
+        pass
+    print("[gpu] render %s: offloaded %s" % (why or "?", ", ".join(done)))
+    return done
 
 
 def render_unlock():

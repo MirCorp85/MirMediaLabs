@@ -23,6 +23,14 @@ def detached_kwargs(hide=True, new_group=False):
     return {"start_new_session": True}
 
 
+def hidden_tree_kwargs():
+    """Popen kwargs for a background engine whose own child processes must not open console windows either
+    (DETACHED_PROCESS lets the children pop up consoles; a hidden console they inherit does not)."""
+    if IS_WIN:
+        return {"creationflags": NEW_GROUP | NO_WINDOW}
+    return {"start_new_session": True}
+
+
 def venv_python(venv_dir):
     return os.path.join(venv_dir, "Scripts", "python.exe") if IS_WIN else os.path.join(venv_dir, "bin", "python")
 

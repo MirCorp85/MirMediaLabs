@@ -108,6 +108,26 @@ def _own_nodes():
         pass
 
 
+_SAGE = None
+
+
+def _sage_ok():
+    """True only when the sageattention wheel is installed in the engine's own Python (ComfyUI fails to start with
+    --use-sage-attention when it is missing). Config key comfy_sage: false turns it off even when installed."""
+    global _SAGE
+    if _CFG.get("comfy_sage") is False:
+        return False
+    if _SAGE is None:
+        try:
+            r = subprocess.run([COMFY_PY, "-c", "import importlib.util, sys; "
+                                "import sageattention"],
+                               capture_output=True, timeout=60, creationflags=pu.NO_WINDOW)
+            _SAGE = r.returncode == 0
+        except Exception:
+            _SAGE = False
+    return _SAGE
+
+
 def start(wait=True, timeout=240):
     _own_nodes()
     with _LOCK:
@@ -135,9 +155,16 @@ def start(wait=True, timeout=240):
             yml = _model_paths_yaml()
             if yml:
                 cmd += ["--extra-model-paths-config", yml]
+            # keep VRAM headroom: a long H3 job that hits CUDA OOM mid-sampling aborts the engine and loses the job;
+            # with headroom, dynamic VRAM loading offloads more weights to RAM instead (config key comfy_reserve_vram)
+            rv = _CFG.get("comfy_reserve_vram", 1.5)
+            if rv and "--reserve-vram" not in cmd:
+                cmd += ["--reserve-vram", str(rv)]
+            if _sage_ok() and "--use-sage-attention" not in cmd:
+                cmd.append("--use-sage-attention")      # SageAttention: about 2x faster Qwen / H3 sampling, same output
             with open(os.path.join(core.LOGS, "comfy_engine_out.log"), "a") as lf, \
                     open(os.path.join(core.LOGS, "comfy_engine_err.log"), "a") as ef:
-                subprocess.Popen(cmd, cwd=COMFY_ROOT, stdout=lf, stderr=ef, **pu.detached_kwargs(),
+                subprocess.Popen(cmd, cwd=COMFY_ROOT, stdout=lf, stderr=ef, **pu.hidden_tree_kwargs(),   # no console windows
                                  env=dict(os.environ, AIOHTTP_NOSENDFILE="1",   # CopyCat: seeks can stall /view on Windows
                                           **{k: str(v) for k, v in (_CFG.get("comfy_env") or {}).items()}))  # e.g. HSA_OVERRIDE_GFX_VERSION
     if not wait:
@@ -165,6 +192,24 @@ def models(folder):
         return v
     except Exception:
         return _MODELS_CACHE.get(folder, set())
+
+
+_DISK = {}
+
+
+def has_weight(folder, name):
+    """Is this weights file installed? The engine's own list when it has answered before (covers extra model paths),
+    else a look on disk in the model folders the lab knows (works while the engine is asleep). Cached 30 s."""
+    if name in _MODELS_CACHE.get(folder, ()):
+        return True
+    hit = _DISK.get((folder, name))
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
+    roots = [core.CONFIG.get("comfy_models") if isinstance(core.CONFIG, dict) else None,
+             os.path.join(COMFY_SHARED, "models"), os.path.join(COMFY_ROOT, "ComfyUI", "models")]
+    ok = any(r and os.path.isfile(os.path.join(r, folder, name)) for r in roots)
+    _DISK[(folder, name)] = (time.time(), ok)
+    return ok
 
 
 def status():

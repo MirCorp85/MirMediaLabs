@@ -96,8 +96,14 @@ ADULT = re.compile(r"porn|nsfw|nude|naked|hentai|\bsex|xxx|lewd|erotic|onlyfans|
                    r"fetish|bdsm|undress|topless|bikini|lingerie|voluptuous|seductive|\bage slider|loli|shota|ahegao|futa", re.I)
 
 
+MINOR = re.compile(r"\bloli|shota|\bchild|\bkid\b|underage|\bteen|\bage slider|young girl|young boy", re.I)
+
+
 def _item(m, role, have):
-    if m.get("nsfw") or m.get("minor") or ADULT.search((m.get("name") or "") + " " + " ".join(m.get("tags") or [])):
+    words = (m.get("name") or "") + " " + " ".join(m.get("tags") or [])
+    if m.get("minor") or MINOR.search(words):              # a separate list that always applies
+        return None
+    if m.get("nsfw") or ADULT.search(words):
         return None
     vs = m.get("modelVersions") or []
     if not vs:
