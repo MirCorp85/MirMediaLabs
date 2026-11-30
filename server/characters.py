@@ -929,7 +929,7 @@ def kit(uid, aid):
     if not m:
         return None
     f = m.get("files") or {}
-    url = lambda k: ("/mlab/api/assets/file?id=%s&f=%s&t=%d" % (aid, f[k], int(m.get("updated") or 0))) if f.get(k) else None
+    url = lambda k: ("/api/assets/file?id=%s&f=%s&t=%d" % (aid, f[k], int(m.get("updated") or 0))) if f.get(k) else None
     cast = m.get("cast_text") or ""
     if not cast and os.path.isfile(os.path.join(p, "copycat.txt")):
         cast = open(os.path.join(p, "copycat.txt"), encoding="utf-8").read().strip()
