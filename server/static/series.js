@@ -9,6 +9,7 @@
 (function () {
   'use strict';
   var B = '';
+  var DEFRES = 'standard';                              /* new-series resolution; 'max' with the best-quality setting */
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -34,7 +35,7 @@
   function theme(id) { var t = THEMES[id] || THEMES.claude, r = document.documentElement.style;
     r.setProperty('--bg', t[0]); r.setProperty('--panel', t[1]); r.setProperty('--panel2', t[2]); r.setProperty('--ink', t[3]); r.setProperty('--acc', t[4]); }
   try { theme(localStorage.getItem('mml.theme') || 'claude'); } catch (e) { theme('claude'); }
-  fetch('/api/prefs', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { if (d && d.mltheme && d.mltheme.id) theme(d.mltheme.id); }).catch(function () { });
+  fetch('/api/prefs', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { if (d && d.mltheme && d.mltheme.id) theme(d.mltheme.id); if (d && d.quality_max === true) DEFRES = 'max'; }).catch(function () { });
   var FRAMED = window.parent !== window;
   $('#se-back').href = (B || '') + '/';
   $('#se-back').addEventListener('click', function (e) { if (FRAMED) { e.preventDefault(); window.parent.postMessage({ mml: 'series-close' }, '*'); } else if (window.MMLApp) { e.preventDefault(); MMLApp.close(''); } });
@@ -198,9 +199,9 @@
     var curPal = Object.keys(PALS).filter(function (k) { return mp.palette && mp.palette.acc === PALS[k][2]; })[0] || 'night';
     moChips('#mo-pal', Object.keys(PALS), curPal);
     window._moPALS = PALS;
-    chips('#su-res', ['draft', 'standard', 'high', 'max'], su.res || 'standard', function (v) { return { draft: 'draft (fast test)', standard: 'standard', high: 'high', max: 'max 768p (slow)' }[v]; });
+    chips('#su-res', ['draft', 'standard', 'high', 'max'], su.res || DEFRES, function (v) { return { draft: 'draft (fast test)', standard: 'standard', high: 'high', max: 'max 768p (slow)' }[v]; });
     var shots = Math.round(su.length / (su.clip || 10)), song = Math.round(su.length / 120 * 25), cuts = Math.ceil(shots / 2.5),
-      per = { draft: 2.5, standard: 4.5, high: 10, max: 16 }[su.res || 'standard'];
+      per = { draft: 2.5, standard: 4.5, high: 10, max: 16 }[su.res || DEFRES];
     $('#su-est').innerHTML = mi('hourglass') + ' About <b>' + shots + ' shots</b> · song ≈ ' + song + ' min · first frames ≈ ' + Math.round(cuts * 0.6) + ' min · shots ≈ ' + Math.round(shots * per) + ' min — <b>≈ ' + Math.round((song + cuts * 0.6 + shots * per) / 6) / 10 + ' h</b> of render time on this PC.';
     drawCons();
     $('#su-song').innerHTML = P.song.map(function (f) {

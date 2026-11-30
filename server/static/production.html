@@ -359,7 +359,7 @@ h2{margin:0 0 2px;font-size:18px}h3{margin:22px 0 10px;font-size:12px;letter-spa
                  SP ? SP : api('api/series/presets').then(function (o) { return (SP = o); })]).then(function (r) {
       var o = r[0], P = r[1], AUTO = '';
       var W = { prompt: '', cast: o.cast_max, structure: AUTO, style: AUTO, length: AUTO, aspect: AUTO, clip: AUTO, join: 'soft', flow: 'seamless',
-        res: 'standard', song: { genre: AUTO, bpm: AUTO, mood: AUTO, vocal: AUTO, lang: AUTO }, plat: 'youtube', chk: true,
+        res: o.default_res || 'standard', song: { genre: AUTO, bpm: AUTO, mood: AUTO, vocal: AUTO, lang: AUTO }, plat: 'youtube', chk: true,
         mycast: [], myworld: [], audio: { mode: 'make', file: '', secs: 0, title: '', enhance: false, speech: true }, busy: false };
       var AMODES = [['make', 'MirAI writes a song', 'The lab writes the lyrics and records an original song.'],
         ['own', 'Use my audio as-is', 'Your recording IS the soundtrack - a voice-over, promo read or your own song. Nothing is added.'],
