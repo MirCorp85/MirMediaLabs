@@ -324,7 +324,7 @@
 
   window.VIRAL = {
     views: { trends: trendsView, hooklab: hooklabView, planner: plannerView, remix: remixView },
-    wrap: { overview: function (h) { return briefBox() + h; }, analytics: function (h) { return h.indexOf('class="kpis"') >= 0 ? h + '<h2 class="vx-h2">' + mi('agent') + ' VIRAL-Ω insights</h2>' + insightsBox() : h; } },
+    wrap: { overview: function (h) { return h.indexOf('<!--brief-->') >= 0 ? h.replace('<!--brief-->', briefBox()) : briefBox() + h; }, analytics: function (h) { return h.indexOf('class="kpis"') >= 0 ? h + '<h2 class="vx-h2">' + mi('agent') + ' VIRAL-Ω insights</h2>' + insightsBox() : h; } },
     cardExtra: cardExtra, bind: bind
   };
 })();
