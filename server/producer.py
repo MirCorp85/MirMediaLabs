@@ -349,7 +349,8 @@ def options(uid=None):
             "structures": [{"id": s["id"], "name": s["name"], "blurb": s.get("blurb", "")} for s in presets.STRUCTURES
                            if s["id"] != "custom"],
             "aspects": list(presets.ASPECTS), "res": ["draft", "standard", "high", "max"],
-            "length": [20, 300], "clip": [6, 12], "cast_max": MAX_CAST, "song": presets.SONG}
+            "length": [20, 300], "clip": [6, 12], "cast_max": MAX_CAST, "song": presets.SONG,
+            "default_res": series.default_res()}
 
 
 def start(uid, prompt, cast_max=MAX_CAST, checkpoints=True, platforms=("youtube",), setup=None):

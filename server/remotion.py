@@ -68,7 +68,7 @@ def ensure_daemon(wait=40):
         env = dict(os.environ, MIR_LIB=core.LIB, MIR_REFS=core.REFS, MIR_MOTION_PORT=str(PORT), MIR_FONTS=FONTS)
         if os.path.isabs(node):                                       # the installer's private Node: first on PATH
             env["PATH"] = os.path.dirname(node) + os.pathsep + env.get("PATH", "")
-        flags = (0x00000008 | 0x08000000) if os.name == "nt" else 0       # DETACHED_PROCESS | CREATE_NO_WINDOW
+        flags = (0x00000200 | 0x08000000) if os.name == "nt" else 0       # NEW_PROCESS_GROUP | NO_WINDOW: hidden console its children reuse
         subprocess.Popen([node, "server.mjs"], cwd=ENGINE, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          env=env, creationflags=flags, close_fds=True)
         t = time.time()
