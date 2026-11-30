@@ -241,8 +241,15 @@ def _to_library(jid, kind="job", info=None):
             names.append(_download(UP + BASE + "/api/picture?id=%s&media=result" % jid, "copycat", ".mp4" if video else ".png"))
             prompt = "CopyCat picture → video" if video else "CopyCat prepared picture"
         else:
-            job = _SESSION.get(UP + BASE + "/api/jobs/" + jid, headers=_HDR, timeout=30).json()
+            job = {}
+            for _ in range(12):                   # "succeeded" can land a moment before its outputs are listed
+                job = _SESSION.get(UP + BASE + "/api/jobs/" + jid, headers=_HDR, timeout=30).json()
+                if job.get("video") or job.get("status") != "succeeded":
+                    break
+                time.sleep(5)
             o = job.get("video")
+            if not o and not job.get("data"):
+                raise IOError("finished job lists no output yet")   # never record an empty save; retry later
             if o:
                 ext = os.path.splitext(o.get("name") or "")[1].lower() or ".mp4"
                 names.append(_download(UP + BASE + "/api/jobs/%s/outputs/%s" % (jid, o["id"]), "copycat", ext))
@@ -334,6 +341,17 @@ def _track(jid, kind, gpu=False):
 def _resume():
     """After a lab restart: pick every unfinished CopyCat render back up."""
     ensure(wait=60)
+    try:                                          # finished jobs that were recorded with no file get one more pass
+        for jid, names in list(_core().load_json(_saved_file(), {}).items()):
+            if names == []:
+                with _LOCK:
+                    done = _core().load_json(_saved_file(), {})
+                    if done.get(jid) == []:
+                        done.pop(jid)
+                        _core().save_json(_saved_file(), done)
+                _to_library(jid, "job")
+    except Exception as e:
+        print("[copycat] empty-save sweep failed: %s" % e)
     try:
         for jid, v in list(_core().load_json(_pending_file(), {}).items()):
             if time.time() - (v.get("t") or 0) > 3 * 86400:
