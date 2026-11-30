@@ -1910,6 +1910,7 @@ def run_music3(job):
         if mm:
             caption = mm.group(1).strip()
     prepare_gpu(job)
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     order = MUSIC["dit"] if c["model"] == "fp16" else MUSIC["dit"][::-1]
     dit = next((d for d in order if d in have), None)
@@ -1957,6 +1958,7 @@ def qimg_render(job, prompt, c, aspect, steps, seed, ref_imgs, tag):
     n = len(ref_imgs or [])
     res = int(c["edit_res"]) if c["edit_res"] != "auto" else (1024 if n <= 2 else 896 if n <= 3 else 768 if n <= 5 else 640 if n <= 7 else 512)
     cfg = float(c["cfg"])
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     dit = QIMG["turbo"] if c.get("model") == "turbo" and (not have or QIMG["turbo"] in have) else QIMG["dit"]
     g = {
@@ -2059,6 +2061,7 @@ def run_qimg(job):
             raise
         except Exception as e:
             log(job, "FLUX-3 Klein edit failed (%s) — Qwen edit instead" % str(e)[:300])
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if comfy.models("diffusion_models") and QIMG["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("Qwen-Image 2.1 weights missing in ComfyUI models/diffusion_models")
     if mode == "cutout":
@@ -2218,6 +2221,7 @@ def run_ace(job):
     st = max(0.05, min(1.0, float(st)))
     codes = (mode == "text") if c["codes"] == "auto" else c["codes"] == "on"
     prepare_gpu(job)
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if ACE["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("ACE-Step 1.5 XL weights missing in ComfyUI models/diffusion_models")
     timbre = {"cover": "self", "voice": auds[1] if len(auds) > 1 else None}.get(mode)
@@ -2325,6 +2329,7 @@ def run_klein(job):
         if mode == "generate":
             raise RuntimeError("describe the image to generate")
         text = "Improve this image: sharper detail, better lighting, keep the subject identical"
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     if comfy.models("diffusion_models") and KLEIN["dit"] not in comfy.models("diffusion_models"):
         raise RuntimeError("FLUX-3 Klein weights missing in ComfyUI models/diffusion_models")
     bw, bh = QIMG_ASPECT.get(aspect, (1024, 1024))
@@ -2389,6 +2394,7 @@ def run_ltx(job):
 
 
 def _layered_graph(pic, prompt, layers, steps, seed):
+    comfy.ensure()          # start the engine BEFORE asking which weights it has (asleep = empty list = a false 'weights missing')
     have = comfy.models("diffusion_models")
     dit = next((x for x in LAYERED["dit"].split("|") if x in have), LAYERED["dit"].split("|")[-1])
     return {
