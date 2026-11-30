@@ -299,6 +299,11 @@ def prefs():
     return load_json(PREFS_FILE, {})
 
 
+def quality_max():
+    """Settings → "Max quality": new ⚙ defaults favour the best output over speed (values someone saved stay)."""
+    return bool(prefs().get("quality_max"))
+
+
 def save_pref(key, value):
     p = prefs()
     p[key] = value

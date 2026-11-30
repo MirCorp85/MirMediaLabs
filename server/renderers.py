@@ -254,7 +254,7 @@ def h3_settings(raw, cfg):
     if m:
         words["seconds"] = m.group(1)
         text = re.sub(DUR_WORD + r"( long)?", "", text, count=1, flags=re.I)
-    defaults = {f["k"]: f["def"] for f in params.MODELS["h3"]["fields"]}
+    defaults = {f["k"]: f["def"] for f in params.fields("h3")}
     merged = dict(cfg)
     for k, v in words.items():
         if str(cfg.get(k)) == str(defaults.get(k)):

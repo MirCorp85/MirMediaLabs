@@ -839,8 +839,11 @@ def settings():
             core.save_pref("engine_model", m[:120])
         if body.get("live_preview") in comfy.PREVIEW_METHOD:
             core.save_pref("live_preview", body["live_preview"])
+        if "quality_max" in body:
+            core.save_pref("quality_max", bool(body["quality_max"]))
         _refresh_status()
-    return jsonify({"engine_model": core.engine_model(), "live_preview": core.prefs().get("live_preview") or "sharp"})
+    return jsonify({"engine_model": core.engine_model(), "live_preview": core.prefs().get("live_preview") or "sharp",
+                    "quality_max": core.quality_max()})
 
 
 # ── models + parameters ────────────────────────────────────────────────────

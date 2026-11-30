@@ -2123,6 +2123,8 @@ function settingsPart(part){part=part||'general';
   $('#s-body').innerHTML=part!=='general'?'':`<div class="fld wide"><label>MirAI's model — the director, chat and prompt writer</label><div style="display:flex;gap:10px;align-items:center"><code id="eng-now">${esc((s.engine||{}).model||'')}</code><button class="btn sm" type="button" onclick="openSettings('ai')">Change in AI models…</button></div></div>
     <div class="fld wide"><label>Live render viewer — watch ComfyUI's picture form step by step in the job card</label>
       <select id="lpv"><option value="sharp">Sharp — near-final previews (small extra GPU work)</option><option value="fast">Fast — rough colour preview, no extra cost</option><option value="off">Off</option></select></div>
+    <div class="fld wide"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="qmax" style="width:auto"> Max quality (slower, more VRAM)</label>
+      <div style="color:var(--dim);font-size:12px">New ⚙ defaults use the best settings: H3 max resolution and full 20 steps, max-size pictures. Values you saved in a ⚙ panel stay as they are.</div></div>
     `;if(part==='system')$('#s-body').innerHTML=`<div class="kv">
       <div>GPU engine: <code>${c.up?'ComfyUI '+esc(c.version)+' on :'+c.port:'offline'}</code> ${c.up?'':'<button class="btn sm" id="eng-start">Start it</button>'}</div>
       ${c.vram&&c.vram.total?`<div>VRAM free: <code>${(c.vram.free/1e9).toFixed(1)} / ${(c.vram.total/1e9).toFixed(1)} GB</code></div>`:''}
@@ -2133,9 +2135,11 @@ function settingsPart(part){part=part||'general';
   if(part==='system')$('#s-body').insertAdjacentHTML('beforeend','<p style="color:var(--dim)">Live PC meters are in the corner card on this PC.</p>'+(ME.role==='owner'?'<button class="btn" onclick="MUSE.offload()">'+MI.html('power')+' Offload all AI models — free the GPU and RAM now</button>':''));
   $('#s-ft').innerHTML=part==='general'&&ME.role==='owner'?`<span style="flex:1"></span><button class="btn pri" id="eng-save">Save</button>`:'';
   if(ME.role!=='owner'&&$('#eng')){$('#eng').disabled=true}
-  api('/api/settings').then(r=>{if($('#lpv')&&r.live_preview)$('#lpv').value=r.live_preview}).catch(()=>{});
+  api('/api/settings').then(r=>{if($('#lpv')&&r.live_preview)$('#lpv').value=r.live_preview;if($('#qmax'))$('#qmax').checked=!!r.quality_max}).catch(()=>{});
   if(ME.role!=='owner'&&$('#lpv'))$('#lpv').disabled=true;
-  if($('#eng-save'))$('#eng-save').onclick=async()=>{await api('/api/settings',{method:'POST',body:JSON.stringify({live_preview:$('#lpv').value})});toast('Saved');closeSheet();pollStatus()};
+  if(ME.role!=='owner'&&$('#qmax'))$('#qmax').disabled=true;
+  if($('#eng-save'))$('#eng-save').onclick=async()=>{await api('/api/settings',{method:'POST',body:JSON.stringify({live_preview:$('#lpv').value,quality_max:!!($('#qmax')&&$('#qmax').checked)})});
+    try{const mm=await api('/api/models');for(const x in mm)MODELS[x]=mm[x]}catch(e){}toast('Saved');closeSheet();pollStatus()};
   if(part==='ai'&&!ME.host&&ME.role!=='owner')$('#s-body').innerHTML='<p style="color:var(--dim)">AI models are chosen by the host of this lab.</p>';
   if(part==='ai'&&ME.host){$('#s-body').insertAdjacentHTML('beforeend','<div id="cb-slot"></div>');cloudCard()}   // cloud brain: host PC only
   if(part==='ai'&&ME.role==='owner'){$('#s-body').insertAdjacentHTML('beforeend','<div id="civ-slot"></div>');
