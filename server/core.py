@@ -418,7 +418,7 @@ def ensure_ollama(wait=60):
             import platform_util as pu
             try:
                 subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, **pu.detached_kwargs())
+                                 stderr=subprocess.DEVNULL, **pu.hidden_tree_kwargs())   # its runners open no consoles
                 print("Ollama was not running - started it: %s" % cmd[0])
             except OSError as e:
                 print("could not start Ollama: %s" % e)
