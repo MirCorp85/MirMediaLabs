@@ -27,32 +27,39 @@ MIN_S, MAX_S = 4.0, 10.0          # one local render pass (Wan VACE / H3 control
 
 
 def _ffbin():
-    """A folder holding `ffmpeg` and `ffprobe` under those exact names, for the kit's scripts (they call them by name).
-    Installed copies get ffmpeg from imageio-ffmpeg, whose binary is named ffmpeg-win64-v*.exe, so putting its folder
-    on PATH alone never satisfied `shutil.which("ffmpeg")`. Link or copy it as ffmpeg(.exe) into WORK/bin, and take
-    ffprobe from next to the configured ffmpeg or from PATH."""
+    """Folders for PATH so the kit's scripts find `ffmpeg` and `ffprobe` by name.
+    Installed copies get ffmpeg from imageio-ffmpeg: one static binary named ffmpeg-win64-v*.exe, so its folder on
+    PATH alone never satisfied `shutil.which("ffmpeg")`. Link or copy it as ffmpeg(.exe) into WORK/bin. ffprobe is
+    never linked or copied: builds like Remotion's need the DLLs beside them, so its own folder goes on PATH after bin."""
     ext = ".exe" if os.name == "nt" else ""
     src = core.FFMPEG if os.path.isfile(core.FFMPEG) else shutil.which(core.FFMPEG)
     if not src:
-        return None
-    if os.path.basename(src).lower() == "ffmpeg" + ext and os.path.isfile(os.path.join(os.path.dirname(src), "ffprobe" + ext)):
-        return os.path.dirname(src)
-    b = os.path.join(WORK, "bin")
-    os.makedirs(b, exist_ok=True)
-    pairs = [(src, os.path.join(b, "ffmpeg" + ext))]
+        return []
+    dirs = []
+    if os.path.basename(src).lower() == "ffmpeg" + ext:
+        dirs.append(os.path.dirname(src))
+    else:
+        b = os.path.join(WORK, "bin")
+        os.makedirs(b, exist_ok=True)
+        d = os.path.join(b, "ffmpeg" + ext)
+        if not (os.path.isfile(d) and os.path.getsize(d) == os.path.getsize(src)):
+            try:
+                if os.path.exists(d):
+                    os.remove(d)
+                os.link(src, d)
+            except OSError:
+                shutil.copy2(src, d)
+        stale = os.path.join(b, "ffprobe" + ext)              # an earlier build linked one here, away from its DLLs
+        if os.path.exists(stale):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        dirs.append(b)
     probe = _ffprobe(os.path.dirname(src), ext)
-    if probe:
-        pairs.append((probe, os.path.join(b, "ffprobe" + ext)))
-    for s, d in pairs:
-        if os.path.isfile(d) and os.path.getsize(d) == os.path.getsize(s):
-            continue
-        try:
-            if os.path.exists(d):
-                os.remove(d)
-            os.link(s, d)
-        except OSError:
-            shutil.copy2(s, d)
-    return b
+    if probe and os.path.dirname(probe) not in dirs:
+        dirs.append(os.path.dirname(probe))
+    return dirs
 
 
 def _ffprobe(ff_dir, ext):
@@ -75,9 +82,7 @@ def _ffprobe(ff_dir, ext):
 
 def _env():
     env = dict(os.environ)
-    b = _ffbin()
-    if b:
-        env["PATH"] = b + os.pathsep + env.get("PATH", "")
+    env["PATH"] = os.pathsep.join(_ffbin() + [env.get("PATH", "")])
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
