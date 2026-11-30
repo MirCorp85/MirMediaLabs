@@ -101,9 +101,11 @@ HERO_POSE = ("Picture 1 shows {who}. Redraw this exact same person as a full-bod
              "visible below the feet (the feet are never cut off), filling the whole "
              "picture (no borders or bars). Change ONLY the pose and the camera framing. Keep the exact same face and "
              "likeness, hair, skin, every tattoo and mark, body shape, and exactly the same clothing as shown, with the same "
-             "length, cut, colour, logos and print - add no clothing items and remove none. Do not add shoes, socks, "
-             "jewellery or any accessory that is not visible in picture 1: parts of the body hidden in picture 1 (such as "
-             "legs or feet) continue exactly what is visible and stay bare where nothing is shown. Same art style (a photo stays a photo, a drawing stays a drawing), colours and "
+             "length, cut, colour, logos and print - add no clothing items and remove none. Do not add jewellery or any "
+             "accessory that is not visible in picture 1. Parts of the body hidden in picture 1 (such as the legs) "
+             "continue exactly what is visible. Footwear: if the feet show in picture 1, keep exactly that footwear (or "
+             "bare feet if they are bare there); if the feet are hidden or cut off in picture 1, the person wears "
+             "ordinary everyday shoes that suit the outfit (for example clean sneakers), never barefoot. Same art style (a photo stays a photo, a drawing stays a drawing), colours and "
              "lighting as picture 1, plain neutral background, no mirror. Sharp, high detail. One single person only, no text.")
 UPSCALE = "2"           # SeedVR2 2x after every CAST render: the edit engine outputs ~1 MP, this makes it ~4 MP
 SHEET_H = 2048          # reference-sheet height (px)
