@@ -26,9 +26,63 @@ WORK = os.path.join(core.DATA, "alter_work")
 MIN_S, MAX_S = 4.0, 10.0          # one local render pass (Wan VACE / H3 control) holds ~10 s well
 
 
+def _ffbin():
+    """Folders for PATH so the kit's scripts find `ffmpeg` and `ffprobe` by name.
+    Installed copies get ffmpeg from imageio-ffmpeg: one static binary named ffmpeg-win64-v*.exe, so its folder on
+    PATH alone never satisfied `shutil.which("ffmpeg")`. Link or copy it as ffmpeg(.exe) into WORK/bin. ffprobe is
+    never linked or copied: builds like Remotion's need the DLLs beside them, so its own folder goes on PATH after bin."""
+    ext = ".exe" if os.name == "nt" else ""
+    src = core.FFMPEG if os.path.isfile(core.FFMPEG) else shutil.which(core.FFMPEG)
+    if not src:
+        return []
+    dirs = []
+    if os.path.basename(src).lower() == "ffmpeg" + ext:
+        dirs.append(os.path.dirname(src))
+    else:
+        b = os.path.join(WORK, "bin")
+        os.makedirs(b, exist_ok=True)
+        d = os.path.join(b, "ffmpeg" + ext)
+        if not (os.path.isfile(d) and os.path.getsize(d) == os.path.getsize(src)):
+            try:
+                if os.path.exists(d):
+                    os.remove(d)
+                os.link(src, d)
+            except OSError:
+                shutil.copy2(src, d)
+        stale = os.path.join(b, "ffprobe" + ext)              # an earlier build linked one here, away from its DLLs
+        if os.path.exists(stale):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        dirs.append(b)
+    probe = _ffprobe(os.path.dirname(src), ext)
+    if probe and os.path.dirname(probe) not in dirs:
+        dirs.append(os.path.dirname(probe))
+    return dirs
+
+
+def _ffprobe(ff_dir, ext):
+    """ffprobe: next to ffmpeg, on PATH, or the one the Motion engine's Remotion compositor ships (installed copies
+    get ffmpeg from imageio-ffmpeg, which has no ffprobe)."""
+    p = os.path.join(ff_dir, "ffprobe" + ext)
+    if os.path.isfile(p):
+        return p
+    p = shutil.which("ffprobe")
+    if p:
+        return p
+    try:
+        import glob
+        import engines
+        hits = glob.glob(os.path.join(engines.motion(), "node_modules", "@remotion", "compositor-*", "ffprobe" + ext))
+        return hits[0] if hits else None
+    except Exception:
+        return None
+
+
 def _env():
     env = dict(os.environ)
-    env["PATH"] = os.path.dirname(core.FFMPEG) + os.pathsep + env.get("PATH", "")
+    env["PATH"] = os.pathsep.join(_ffbin() + [env.get("PATH", "")])
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
