@@ -948,6 +948,17 @@ def register(app, hk):
                 kw[k] = str(b[k] or "").strip()[:n]
         if b.get("style") in list(STYLES) + ["custom"]:
             kw["style"] = b["style"]
+        if ((kw.get("style", m.get("style")) != m.get("style") or
+                kw.get("style_prompt", m.get("style_prompt") or "") != (m.get("style_prompt") or ""))
+                and m.get("hero_mode") != "upload"):
+            # a new look: Rebuild all makes the hero again in that style (a hand-picked hero is never touched)
+            if m.get("photos"):
+                kw["hero_mode"] = None
+            else:
+                with _LOCK:
+                    m2 = read(U(), aid)[1]
+                    (m2.get("files") or {}).pop("hero", None)
+                    write(p, m2)
         if "cast_text" in b:                                   # the person's own casting words win and stay locked
             txt = " ".join(str(b["cast_text"] or "").split())[:600]
             kw.update(cast_text=txt, cast_locked=bool(txt))
