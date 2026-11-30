@@ -1515,8 +1515,23 @@ function acItems(q){
   return items.filter(i=>i.k.startsWith(q)).slice(0,12)}
 function runOrInsert(k){if(CLIENT_CMDS.includes(k)){$('#prompt').value=k;go();return}
   $('#prompt').value=k+' ';autosize();if(innerWidth<=860)setTab('create');$('#prompt').focus()}
+// @Name: CAST characters - the server swaps @Coach for the character + its reference sheet
+var CASTN={t:0,list:[]};
+function castNames(){if(Date.now()-CASTN.t<60000)return;CASTN.t=Date.now();
+  api('api/char').then(d=>{CASTN.list=(d.characters||[]).filter(c=>c.name&&c.files&&(c.files.ref_sheet||c.files.copycat||c.files.front||c.files.hero)).map(c=>({name:c.name,sheet:!!c.files.ref_sheet}));acUpdate()}).catch(()=>{})}
+function acMention(){
+  const t=$('#prompt'),pos=t.selectionStart??t.value.length,m=t.value.slice(0,pos).match(/(^|\s)@([\w-]*)$/);
+  if(!m)return false;castNames();
+  const key=s=>s.toLowerCase().replace(/[^a-z0-9]/g,''),q=key(m[2]),it=CASTN.list.filter(c=>key(c.name).startsWith(q)).slice(0,8);
+  if(!it.length){closeAC();return true}
+  acSel=0;$('#ac').innerHTML=it.map((c,n)=>`<button data-n="${esc(c.name)}" class="${n?'':'sel'}"><code>@${esc(c.name.replace(/\s+/g,''))}</code><span>CAST character${c.sheet?' · reference sheet attached':''}</span></button>`).join('');
+  $('#ac').classList.add('open');
+  $$('#ac button').forEach(b=>b.onclick=()=>{closeAC();const v=t.value,start=pos-m[2].length-1,tag='@'+b.dataset.n.replace(/\s+/g,'')+' ';
+    t.value=v.slice(0,start)+tag+v.slice(pos);t.selectionStart=t.selectionEnd=start+tag.length;autosize();t.focus()});
+  return true}
 function acUpdate(){
   const v=$('#prompt').value;
+  if(acMention())return;
   if(!v.startsWith('/')||/\s/.test(v))return closeAC();
   const it=acItems(v.toLowerCase());if(!it.length)return closeAC();
   acSel=0;$('#ac').innerHTML=it.map((i,n)=>`<button data-k="${esc(i.k)}" class="${n?'':'sel'}"><code>${esc(i.k)} ${esc(i.a)}</code><span>${esc(i.d)}</span></button>`).join('');
