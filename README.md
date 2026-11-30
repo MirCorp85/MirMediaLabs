@@ -21,6 +21,7 @@ Video with sound, full songs, music, images and writing, plus a timeline editor,
 
 ## Contents
 - [What it can make](#what-it-can-make)
+- [New in the latest release: Studio, Motion, Cast, CopyCat and more](#new-in-the-latest-release)
 - [Just say what you want: MirAI Director](#just-say-what-you-want-mirai-director)
 - [The studios: Video editor · Series studio · Downloader](#the-studios)
 - [Social desk and the VIRAL-Ω agent](#social-desk-and-the-viral-ω-agent)
@@ -40,6 +41,21 @@ Video with sound, full songs, music, images and writing, plus a timeline editor,
 | **Writing** | MirAI (local Gemma 4 12B) | MML's writer: chat, stories, lyrics, video scripts, poems, ad copy and prompts, written to feed straight into the other models |
 
 Models are a **role**, not a hard-coded dependency. Skills, pipelines, the studios and the commands all ask for "image", "video", "song", "music" or "writing", so a better model can slot in behind the same front end.
+
+**More engines you can add** (picked from the setup wizard, they appear in the model picker as soon as their weights are installed): **FLUX-3 Klein** for fast images and edits, **LTX-2.5** for video with sound and talking pictures, **Qwen-Image-Layered** to split a picture into transparent layers, and **Qwen-Image Turbo** for 8-step quick drafts.
+
+## New in the latest release
+- **Studio:** 100+ one-tap apps (relight, restyle, camera moves, talking photos, upscale, cutouts and more) that run on your own ComfyUI. Missing models download from inside each app.
+- **Motion Studio:** one sentence becomes a narrated film, with a shared **Motion Library** of places, characters, objects and animals.
+- **Kinetic editor:** beat-synced kinetic typography with film effects, rendered locally.
+- **Cast:** character packs for consistent faces. Drop photos or describe someone, and the lab draws a hero picture, a back view and a face close-up on one reference sheet. Type `@Name` in any prompt to use that character.
+- **CopyCat:** swap the people or things in any video.
+- **Design:** a layered canvas inside the lab, with live progress.
+- **ALTER pipelines:** change one thing in your clip and keep the performance: swap a product or outfit, recast the performer, move it to a new place or restyle it.
+- **Library hub:** a full library page with categories, live stats, search, sort and grid or list views.
+- **Android app 2.39** brings all of these to the phone, tablet and TV menus.
+
+See the [CHANGELOG](CHANGELOG.md) for every release.
 
 ## Screenshots
 <p align="center"><img src="docs/promo/2-feature-wall.jpg" alt="Lab chat, command book, per-model controls, library and player" width="100%"></p>
