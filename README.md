@@ -21,7 +21,7 @@ Video with sound, full songs, music, images and writing, plus a timeline editor,
 
 ## Contents
 - [What it can make](#what-it-can-make)
-- [Just say what you want: MirAI Director](#just-say-what-you-want-muse-director)
+- [Just say what you want: MirAI Director](#just-say-what-you-want-mirai-director)
 - [The studios: Video editor · Series studio · Downloader](#the-studios)
 - [Social desk and the VIRAL-Ω agent](#social-desk-and-the-viral-ω-agent)
 - [Chat sessions, model picker and settings you can understand](#chat-sessions-model-picker-and-settings-you-can-understand)
