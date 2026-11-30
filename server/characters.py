@@ -105,8 +105,18 @@ HERO_POSE = ("Picture 1 shows {who}. Redraw this exact same person as a full-bod
              "accessory that is not visible in picture 1. Parts of the body hidden in picture 1 (such as the legs) "
              "continue exactly what is visible. Footwear: if the feet show in picture 1, keep exactly that footwear (or "
              "bare feet if they are bare there); if the feet are hidden or cut off in picture 1, the person wears "
-             "ordinary everyday shoes that suit the outfit (for example clean sneakers), never barefoot. Same art style (a photo stays a photo, a drawing stays a drawing), colours and "
-             "lighting as picture 1, plain neutral background, no mirror. Sharp, high detail. One single person only, no text.")
+             "ordinary everyday shoes that suit the outfit (for example clean sneakers), never barefoot. {look}, "
+             "plain neutral background, no mirror. Sharp, high detail. One single person only, no text.")
+HERO_LOOK_SAME = "Same art style (a photo stays a photo, a drawing stays a drawing), colours and lighting as picture 1"
+# The pose edit keeps the photo's own look, so a chosen non-photo style (e.g. 3D animated) came back as a realistic
+# picture. A non-photo style now gets a second, short restyle edit on the posed hero.
+HERO_RESTYLE = ("Convert this photo into a fully stylised character, NOT a photograph and not photorealistic: {st} "
+                "Re-render the whole person - face, skin, hair, body, clothes - and the background in this style. Keep the "
+                "same pose, framing, outfit and colours, hairstyle, glasses/jewellery and tattoos, so the character is "
+                "clearly the same person. Plain light background. One single person only, no text.")
+HERO_LOOK_STYLE = ("ART STYLE - the result must NOT be a photograph: redraw the whole picture in this style: {st} "
+                   "Turn the person into a character in that style while keeping them clearly recognisable (same face "
+                   "shape, hairstyle, skin tone, tattoos and the same outfit and colours)")
 UPSCALE = "2"           # SeedVR2 2x after every CAST render: the edit engine outputs ~1 MP, this makes it ~4 MP
 SHEET_H = 2048          # reference-sheet height (px)
 # QA: ArcFace cosine vs the reference face.
@@ -178,6 +188,11 @@ def style_text(m):
 
 def is_photo_style(m):
     return (m.get("style") or "photo") in ("photo", "cinematic")
+
+
+def hero_look(m):
+    """What look a photo-made hero must have: '' = the photo's own look, else the chosen style's words."""
+    return "" if is_photo_style(m) else style_text(m)
 
 
 def card(uid, aid):
@@ -348,7 +363,7 @@ def _ref_of(uid, p, rel):
     return name
 
 
-def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", upscale=None):
+def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", upscale=None, studio=True):
     # NB: a single-picture "qimg" edit is routed to FLUX-3 Klein (Studio edit app), which ignores LoRAs — so the Qwen
     # consistency LoRA only matters for multi-picture edits (e.g. a hero drawn from several photos).
     """Submit one Qwen-Image render and wait. → path of the finished picture (unwatermarked copy when there is one)."""
@@ -361,6 +376,8 @@ def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", up
     # internal + clean: a building block, not a finished piece — no chat card, no watermark, and _take() pulls it out
     # of the library (only the final 3-view sheet goes to the library)
     req = {"model": "qimg", "prompt": prompt, "refs": refs, "override": over, "literal": True, "internal": True, "clean": True}
+    if not studio:                      # stay on the Qwen edit (the Klein single-photo edit only restyled the face)
+        req["studio_edit"] = False
     if lora and refs:
         req["loras"] = [{"file": CONSISTENCY_LORA, "strength": 0.8}]
     while True:
@@ -463,21 +480,29 @@ def step_hero(uid, aid, p, m):
         ref = _ref_of(uid, p, os.path.relpath(canvas, p))
         marks, own = marks_text(os.path.join(p, photos[0]))
         _log(uid, aid, "marks in your photo (character's own sides): %s" % (own or "(couldn't read)"))
-        prompt = HERO_POSE.format(who=_who(m))
+        look = HERO_LOOK_SAME if (is_photo_style(m) or not st) else HERO_LOOK_STYLE
+        prompt = HERO_POSE.format(who=_who(m), look=HERO_LOOK_SAME)    # pass 1: the pose only
         if marks == "none":
             prompt += " The person has NO tattoos: all skin is bare."
         elif marks:
             prompt += (" Tattoos and marks - ONLY these, nothing else: %s. Every other part of the skin (the other arm, "
                        "any forearm not listed, both legs, the torso) is bare skin with no tattoo." % marks)
         _update(uid, aid, marks=own)
-        _log(uid, aid, "hero: your photo re-posed standing forward, full body (same face, body and clothes) + 2x upscale")
-        out = _render(uid, aid, prompt, [ref], "2:3", _seed(aid), upscale=UPSCALE)
+        _log(uid, aid, "hero: your photo re-posed standing forward, full body (same face, body and clothes)%s + 2x upscale"
+             % ("" if look == HERO_LOOK_SAME else ", style: %s" % (m.get("style") or "custom")))
+        restyle = look != HERO_LOOK_SAME
+        out = _render(uid, aid, prompt, [ref], "2:3", _seed(aid), upscale=None if restyle else UPSCALE)
         _to_png(out, os.path.join(p, "hero.png"))
+        if restyle:                                     # pass 2: a short restyle edit, nothing else competes with it
+            _log(uid, aid, "hero: restyling to %s" % (m.get("style") or "custom"))
+            out = _render(uid, aid, HERO_RESTYLE.format(st=st), [_ref_of(uid, p, "hero.png")], "2:3", _seed(aid, 1),
+                          upscale=UPSCALE, studio=False)
+            _to_png(out, os.path.join(p, "hero.png"))
         try:
             os.remove(canvas)
         except OSError:
             pass
-        _update(uid, aid, files={"hero": "hero.png"}, hero_mode="pose")
+        _update(uid, aid, files={"hero": "hero.png"}, hero_mode="pose", hero_look=hero_look(m))
         return True
     if not m.get("desc"):
         raise ValueError("describe the character (or drop photos) first")
@@ -782,7 +807,9 @@ def start_build(uid, aid, steps=None, only_views=None):
                  source=m.get("source") or "series", photos=m.get("photos") or [])
         write(p, m)
     photos = [x for x in m.get("photos") or [] if os.path.isfile(os.path.join(p, x))]
-    if m.get("source") == "photos" and photos and not only_views and "views" in steps and not m.get("hero_mode"):
+    if m.get("source") == "photos" and photos and not only_views and "views" in steps and (not m.get("hero_mode") or (
+            m.get("hero_mode") == "pose" and (m.get("hero_look") or "") != hero_look(m))):
+        # (also: the hero was made in another style than the one chosen now - e.g. 3D animated picked, photo hero)
         # a pack whose hero predates the strict pose-only hero (its clothes drifted): make the hero again from the photo
         # first. The old one is kept as hero_prev.png.
         hp = os.path.join(p, (m.get("files") or {}).get("hero") or "hero.png")

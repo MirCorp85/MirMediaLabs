@@ -1155,6 +1155,8 @@ def generate():
         job["internal"] = True
         if body.get("clean"):                   # a building block of a bigger piece: no watermark on every plate
             job["clean"] = True
+        if body.get("studio_edit") is False:    # tool job that must stay on the Qwen edit (CAST restyle)
+            job["studio_edit"] = False
     if getattr(g, "series_runner", False):            # submitted by the background series runner (not the page)
         job["runner"] = True
     if body.get("social") and is_owner():           # Chat → Lab → Social: finished output becomes a VIRAL-Ω draft
@@ -2008,7 +2010,7 @@ def _series_submit(user_id, req):
     u = users.by_id(user_id) or (users.owner() if user_id in (None, "", "owner") else None)
     if not u:
         return None, "that person no longer has an account here", False
-    body = {k: req.get(k) for k in ("model", "prompt", "refs", "override", "session", "ctlcheck", "loras", "literal", "internal", "clean")}
+    body = {k: req.get(k) for k in ("model", "prompt", "refs", "override", "session", "ctlcheck", "loras", "literal", "internal", "clean", "studio_edit")}
     body["series"] = True
     with app.test_request_context("/api/generate", method="POST", json=body):
         g.user = u
