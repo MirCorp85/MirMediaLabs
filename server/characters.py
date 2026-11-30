@@ -527,7 +527,11 @@ def _view(uid, aid, p, m, key, salt=0):
         return
     hero = _ref_of(uid, p, m["files"]["hero"])
     _log(uid, aid, "view: %s%s" % (label, " (retry)" if salt else ""))
-    out = _render(uid, aid, "Picture 1 shows %s. " % _who(m) + tpl, [hero], aspect, _seed(aid, 10 + salt), upscale=UPSCALE)
+    extra = ""
+    if (m.get("marks") or "").strip().lower() == "none":    # the back view used to invent forearm tattoos
+        extra = " The person has NO tattoos anywhere: arms, neck and every visible bit of skin are bare."
+    out = _render(uid, aid, "Picture 1 shows %s. " % _who(m) + tpl + extra, [hero], aspect, _seed(aid, 10 + salt),
+                  upscale=UPSCALE)
     _to_png(out, os.path.join(p, key + ".png"))
     _update(uid, aid, files={key: key + ".png"})
 
@@ -776,8 +780,10 @@ def _run(uid, aid, steps, only_views=None):
             ok = step_views(uid, aid, p, m, only_views) if s == "views" and only_views else STEP_FN[s](uid, aid, p, m)
             if ok is False:
                 return
-        _update(uid, aid, build={"state": "done", "step": None, "msg": "pack ready", "t": time.time()})
-        _log(uid, aid, "pack ready")
+        fl = (read(uid, aid)[1].get("build") or {}).get("flags") or []
+        msg = "pack ready" if not fl else "pack ready - face does NOT match well on: %s" % ", ".join(fl)
+        _update(uid, aid, build={"state": "done", "step": None, "msg": msg, "t": time.time()})
+        _log(uid, aid, msg)
     except Cancelled:
         _update(uid, aid, build={"state": "stopped", "msg": "stopped"})
     except Exception as e:
