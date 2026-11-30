@@ -55,6 +55,9 @@ COMMON = {
 
 DOCS = {
     "h3": {
+        "variety": {"label": "Variety", "tech": "ReDiverse-FT · first-step LoRA",
+                    "desc": "Turbo renders tend to repeat the same shot on every seed. Variety gives each seed its own setting, framing and camera. Works on Turbo 4-step text and picture modes when the ReDiverse LoRA is in ComfyUI's loras folder; best with short or general prompts, little change on very detailed ones. Adds about 12 seconds per clip.",
+                    "opts": {"off": {"label": "Off"}, "on": {"label": "On", "tech": "ReDiverse"}}},
         "easycache": {"label": "Speed boost", "tech": "EasyCache",
                       "desc": "Reuses work between steps that barely change. Faster on high-step (Full quality) renders; does nothing on Turbo.",
                       "opts": {"off": {"label": "Off"}, "0.2": {"label": "Light", "tech": "0.2"}, "0.3": {"label": "Strong", "tech": "0.3"}}},
@@ -370,6 +373,8 @@ OPT_DESC = {
                       "128k": "Smallest file — fine for previews and phones."},
           "upscale": _UPSCALE, "workflow": _WF},
     "h3": {
+        "variety": {"off": "Normal turbo look: seeds often land on the same shot.",
+                    "on": "Each seed picks its own scene and framing (first step steered by ReDiverse, Turbo 4-step only)."},
         "easycache": {"off": "Every step is computed in full.", "0.2": "Skips a few near-identical steps — small speed-up, safest.",
                       "0.3": "Skips more steps — biggest speed-up, may soften fine motion or audio."},
         "aspect": {"4:3": _ASPECT["4:3"], "3:4": _ASPECT["3:4"]},

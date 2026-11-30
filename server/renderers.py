@@ -202,6 +202,20 @@ core.apply_model_overrides(H3_FLF_LORA)
 H3_ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:3": 4 / 3, "3:4": 3 / 4, "21:9": 21 / 9}
 H3_RES = {"draft": 0.25, "standard": 0.4, "high": 0.6, "max": 0.98}
 H3_STEPS = {"turbo4": 4, "turbo8": 8, "full": 20}
+# VARIETY (ReDiverse-FT, ComfyUI conversion): turbo distillation makes every seed land on the same shot; this LoRA,
+# applied in the FIRST of the 4 turbo steps only, restores seed-to-seed variety. Trained on the fl2va int8 UNET + the
+# turbo4 LoRA, so it only runs there (not turbo8 / full / ref2v). Graph = the published 4-step workflow: lcm +
+# SplitSigmas(1), step 1 turbo4+ReDiverse, steps 2-4 turbo4 only, same noise. About +12 s per clip.
+H3_RD_LORA = "rediverse_ft_h3_vanilla_comfyui.safetensors"
+
+
+def h3_variety_ok(c, lora, cn=None):
+    """True when the Variety toggle can apply to this render (turbo4 frame/text modes, adapter installed)."""
+    return (c.get("variety") == "on" and c.get("quality") == "turbo4" and int(c.get("steps") or 0) == 4 and not cn
+            and lora == H3_FLF_LORA["turbo4"] and float(c.get("lora_strength") or 0) > 0
+            and H3_RD_LORA in comfy.models("loras"))
+
+
 H3_SHORT = {"vertical": ("aspect", "9:16"), "portrait": ("aspect", "9:16"), "square": ("aspect", "1:1"),
             "landscape": ("aspect", "16:9"), "wide": ("aspect", "16:9"), "cinema": ("aspect", "21:9"),
             "silent": ("audio", "off"), "mute": ("audio", "off"), "fast": ("quality", "turbo4"),
@@ -210,7 +224,8 @@ H3_SHORT = {"vertical": ("aspect", "9:16"), "portrait": ("aspect", "9:16"), "squ
             "t2v": ("mode", "t2v"), "i2v": ("mode", "i2v"), "sing": ("mode", "sing"), "lipsync": ("mode", "sing"), "flf2v": ("mode", "flf2v"), "r2v": ("mode", "r2v"),
             "raw": ("enhance", "off"), "handheld": ("steady", "off"), "story": ("mode", "story"),
             "storyboard": ("mode", "story"), "slowmo": ("speed", "0.5"), "smooth": ("fps", "60"), "boomerang": ("loop", "boomerang"),
-            "bw": ("grade", "bw"), "grain": ("grain", "light"), "xfade": ("join", "xfade")}
+            "bw": ("grade", "bw"), "grain": ("grain", "light"), "xfade": ("join", "xfade"),
+            "variety": ("variety", "on"), "diverse": ("variety", "on")}
 H3_VALUE = {"seconds", "aspect", "res", "quality", "steps", "sampler", "scheduler", "seed", "style", "trim", "mode",
             "lora_strength", "ref_size", "extend", "extend_anchor", "story_secs", "camera", "shot", "motion", "look", "scene_fx",
             "lighting", "grade", "fps", "speed", "upscale", "fade", "shift_video", "shift_audio", "denoise", "ref_role",
@@ -470,11 +485,21 @@ def h3_graph(cond_node, unet, lora, c, seed, sched, silent, guide=None, cn=None)
         cond = ["guide", 0]
     g["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": cond}}
     g["noise"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
-    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": c["sampler"]}}
+    variety = h3_variety_ok(c, lora, cn)
+    g["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm" if variety else c["sampler"]}}
     g["sched"] = {"class_type": "BasicScheduler", "inputs": {"model": model, "scheduler": sched,
                                                              "steps": c["steps"], "denoise": float(c.get("denoise") or 1.0)}}
-    g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
-                   "sampler": ["sampler", 0], "sigmas": ["sched", 0], "latent_image": ["cond", 1]}}
+    if variety:                    # ReDiverse: step 1 on turbo4 + adapter, steps 2-4 on turbo4 (published 4-step wiring)
+        g["rd"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model, "lora_name": H3_RD_LORA, "strength_model": 1.0}}
+        g["guider_rd"] = {"class_type": "BasicGuider", "inputs": {"model": ["rd", 0], "conditioning": cond}}
+        g["split"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["sched", 0], "step": 1}}
+        g["s1"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider_rd", 0],
+                   "sampler": ["sampler", 0], "sigmas": ["split", 0], "latent_image": ["cond", 1]}}
+        g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
+                       "sampler": ["sampler", 0], "sigmas": ["split", 1], "latent_image": ["s1", 0]}}
+    else:
+        g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0],
+                       "sampler": ["sampler", 0], "sigmas": ["sched", 0], "latent_image": ["cond", 1]}}
     g["dec"] = {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vvae", 0]}}
     vin = {"images": ["dec", 0], "fps": 24}
     if cn and cn.get("mask"):      # masked replacement: H3's subject pasted onto the ORIGINAL frames — the rest stays pixel-exact
@@ -1178,6 +1203,13 @@ def run_h3(job):
         return prompts.h3(core.ask, brief, int(secs or c["seconds"]), first_frame=first)
 
     flf = H3_FLF_LORA.get(c["quality"])
+    if c.get("variety") == "on":
+        if mode in H3_REF_MODES or c["quality"] != "turbo4" or int(c["steps"]) != 4:
+            log(job, "variety works on Turbo 4-step text/picture modes only - rendering without it")
+        elif H3_RD_LORA not in comfy.models("loras"):
+            log(job, "variety adapter %s is not in ComfyUI loras - rendering without it" % H3_RD_LORA)
+        else:
+            log(job, "variety on: each seed gets its own shot (ReDiverse, step 1 of 4)")
     segments, drops, prompts_used = [], [], []
     seed = seed_of(c["seed"])
 

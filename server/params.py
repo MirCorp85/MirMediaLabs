@@ -174,6 +174,8 @@ MODELS = {
              "step": 0.05, "group": "Engine & sampler"},
             {"k": "easycache", "label": "EasyCache (skip similar steps)", "type": "select", "def": "0.3", "group": "Engine & sampler",
              "opts": [["off", "off"], ["0.2", "light (0.2)"], ["0.3", "strong (0.3) — Full 20-step ~30% faster, same look"]]},
+            {"k": "variety", "label": "Variety (ReDiverse)", "type": "select", "def": "off", "group": "Engine & sampler",
+             "opts": [["off", "off"], ["on", "on — different shots per seed (Turbo 4-step only, ~+12 s)"]]},
             {"k": "shift_video", "label": "Sigma shift · video (blank = model default)", "type": "number", "def": "",
              "min": 0.5, "max": 30.0, "step": 0.5, "group": "Engine & sampler"},
             {"k": "shift_audio", "label": "Sigma shift · audio (blank = model default)", "type": "number", "def": "",
