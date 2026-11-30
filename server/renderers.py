@@ -273,6 +273,21 @@ def h3_dims(mp, aspect):
     return max(256, int(round(w / 32)) * 32), max(256, int(round(w / ar / 32)) * 32)
 
 
+def _fill_frame(job, path, w, h):
+    """H3's first/last-frame inputs are STRETCHED to the clip size, so a 3:4 selfie in a 9:16 clip came out squashed.
+    Crop-to-fill instead: centred across, a little above centre down (keeps the head).
+    Same shape already (within 2 %) -> the picture as it is."""
+    wh = core.media_size(path)
+    if not wh or not wh[1] or abs(wh[0] / wh[1] - w / float(h)) < 0.02 * (w / float(h)):
+        return path
+    out = os.path.join(core.DATA, "tmp", "fill_%s_%dx%d_%s.png" % (job.get("id", "x"), w, h, os.path.basename(path).rsplit(".", 1)[0]))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    ffmpeg(["-i", path, "-vf", "scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d:(iw-%d)/2:(ih-%d)*0.35"
+            % (w, h, w, h, w, h), "-frames:v", "1", out], 120)
+    log(job, "picture %dx%d cropped to fill %dx%d (not stretched)" % (wh[0], wh[1], w, h))
+    return out
+
+
 def h3_frames(secs):
     n = max(5, round(secs * 24))
     return n + (5 - n % 17) % 17          # H3's 17k+5 frame grid @ 24 fps
@@ -1098,6 +1113,8 @@ def run_h3(job):
     aspect = aspect or "16:9"
     sched = c["scheduler"] if c["scheduler"] != "auto" else ("beta" if mode == "r2v" and c["quality"] == "full" else "simple")
     w, h = h3_dims(c["mp"], aspect)
+    if imgs and mode in ("i2v", "sing", "flf2v", "story", "t2v", "auto"):
+        imgs = [_fill_frame(job, p_, w, h) for p_ in imgs]
     length = h3_frames(c["seconds"])
     # attached audio in a reference mode = an <Audio N> reference H3 hears and generates with (official ref2va), not a mux
     ref_auds = auds[:3] if (mode in H3_REF_MODES and c["soundtrack"] in ("auto", "reference")) else []
