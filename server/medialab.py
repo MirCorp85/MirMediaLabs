@@ -1610,14 +1610,25 @@ def jobs_clear():
 
 
 # ── library ────────────────────────────────────────────────────────────────
+_LIB_SCAN = [0.0, None]           # speed: one folder scan serves every request for a second
+
+
 def _lib_files():
+    now = time.time()
+    if _LIB_SCAN[1] is not None and now - _LIB_SCAN[0] < 1.0:
+        return _LIB_SCAN[1]
     out = []
-    for f in os.listdir(core.LIB):
-        k = core.kind_of(f)
-        if k in ("image", "video", "audio"):
-            p = os.path.join(core.LIB, f)
-            out.append((os.path.getmtime(p), f, k, os.path.getsize(p)))
+    with os.scandir(core.LIB) as it:                 # on Windows the listing already carries size + time: no stat per file
+        for e in it:
+            k = core.kind_of(e.name)
+            if k in ("image", "video", "audio"):
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                out.append((st.st_mtime, e.name, k, st.st_size))
     out.sort(reverse=True)
+    _LIB_SCAN[0], _LIB_SCAN[1] = now, out
     return out
 
 
@@ -1625,7 +1636,7 @@ def _lib_files():
 def library():
     kind = request.args.get("kind") or ""
     off = int(request.args.get("offset", 0))
-    n = min(200, int(request.args.get("limit", 60)))
+    n = min(1000, int(request.args.get("limit", 60)))   # 1000: the Library screen loads the catalogue in 2 calls, not 10
     ix = core.index()
     sess = request.args.get("session")             # one session's media ("" = General); no parameter = all
     items = [x for x in _lib_files() if (not kind or x[2] == kind) and mine(ix.get(x[1], {}).get("user"))
@@ -1634,6 +1645,13 @@ def library():
         {"name": f, "kind": k, "size": sz, "mtime": mt, "url": "/media/" + f,
          "thumb": "/thumb/" + f if k != "audio" else None, **{key: ix.get(f, {}).get(key) for key in ("model", "prompt", "job", "mode", "seed", "session")}}
         for mt, f, k, sz in items[off:off + n]]})
+
+
+def _keep(resp):
+    """Library files keep their name for life, so the browser may show its saved copy at once
+    (10 min without asking; after that it shows the copy and re-checks in the background)."""
+    resp.headers["Cache-Control"] = "private, max-age=600, stale-while-revalidate=2592000"
+    return resp
 
 
 def _my_file(name):
@@ -1645,7 +1663,7 @@ def media(name):
     p = core.in_dir(core.LIB, name)
     if not p or not _my_file(name):
         abort(404)
-    return send_file(p, conditional=True, as_attachment=bool(request.args.get("dl")), download_name=os.path.basename(p))
+    return _keep(send_file(p, conditional=True, as_attachment=bool(request.args.get("dl")), download_name=os.path.basename(p)))
 
 
 @app.route("/thumb/<path:name>")
@@ -1660,7 +1678,7 @@ def thumb(name):
             core.still(src, t, 480, at=None if core.kind_of(name) == "image" else 0.6)
         except Exception:
             abort(404)
-    return send_file(t, max_age=3600)
+    return _keep(send_file(t, conditional=True))
 
 
 @app.route("/api/library/<path:name>/session", methods=["POST"])
