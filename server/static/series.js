@@ -400,7 +400,7 @@
   /* ── asset library: characters, locations, looks and songs saved for reuse in any series ── */
   var ASSETS = [], AKIND = '', AROOT = '';
   var AK = { '': 'All', characters: 'Characters', locations: 'Locations', objects: 'Objects', styles: 'Looks', songs: 'Songs' };
-  function afile(a, f) { return f ? B + '/api/assets/file?id=' + encodeURIComponent(a.id) + '&f=' + encodeURIComponent(f) : ''; }
+  function afile(a, f, w) { return f ? B + '/api/assets/file?id=' + encodeURIComponent(a.id) + '&f=' + encodeURIComponent(f) + (w ? '&w=' + w : '') : ''; }
   function loadAssets() { return api('/api/assets').then(function (j) { ASSETS = j.assets || []; AROOT = j.root || ''; drawAssets(); }); }
   function drawAssets() {
     if (!$('#as-grid')) return;
@@ -413,7 +413,7 @@
     $('#as-grid').innerHTML = list.map(function (a) {
       var song = a.kind === 'songs', f = a.files || {};
       var media = song ? '<audio controls preload="none" src="' + afile(a, f.song) + '"></audio>' :
-        '<div class="as-pics">' + ['hero', 'sheet', 'expr', 'detail', 'image', 'sample'].filter(function (k) { return f[k]; }).map(function (k) { return '<div class="pic' + (k === 'sheet' || k === 'image' ? ' wide' : ' sq') + '"><img src="' + afile(a, f[k]) + '" loading="lazy"></div>'; }).join('') + '</div>';
+        '<div class="as-pics">' + ['hero', 'sheet', 'expr', 'detail', 'image', 'sample'].filter(function (k) { return f[k]; }).map(function (k) { return '<div class="pic' + (k === 'sheet' || k === 'image' ? ' wide' : ' sq') + '"><img src="' + afile(a, f[k], k === 'sheet' || k === 'image' ? 640 : 320) + '" loading="lazy"></div>'; }).join('') + '</div>';
       var eps = (S && S.episodes || []).map(function (e, i) { return '<option value="' + e.id + '">' + esc(e.title || 'Episode ' + (i + 1)) + '</option>'; }).join('');
       return '<div class="card asset" data-asset="' + esc(a.id) + '">' +
         '<div class="row"><b class="grow">' + esc(a.name || 'untitled') + '</b><span class="tag">' + (AK[a.kind] || a.kind).replace(/s$/, '') + '</span>' +

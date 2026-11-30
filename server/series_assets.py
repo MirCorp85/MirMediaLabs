@@ -271,6 +271,27 @@ def rename(uid, aid, name):
     return row(uid, aid)
 
 
+def _thumb(folder, fn, src, w):
+    """Cached JPEG thumbnail in <asset>/.thumbs, rebuilt when the source is newer. None when Pillow is
+    missing or the image can't be read, so the caller serves the original file instead."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    tdir = os.path.join(folder, ".thumbs")
+    t = os.path.join(tdir, "%s_%d.jpg" % (os.path.splitext(fn)[0], w))
+    try:
+        if not os.path.isfile(t) or os.path.getmtime(t) < os.path.getmtime(src):
+            os.makedirs(tdir, exist_ok=True)
+            with Image.open(src) as im:
+                im = im.convert("RGB")
+                im.thumbnail((w, w * 3))
+                im.save(t, "JPEG", quality=85)
+        return t
+    except Exception:
+        return None
+
+
 # ── Flask wiring (series.register calls this) ─────────────────────────────────────────────────────────────────────
 def register(app, hk):
     from flask import request, jsonify, abort, send_file
@@ -344,4 +365,9 @@ def register(app, hk):
         f = p and os.path.join(p, fn)
         if not f or not fn or fn.endswith(".json") or not os.path.isfile(f):
             abort(404)
+        w = request.args.get("w", type=int)
+        if w and fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):      # picker thumbnails, not the full file
+            t = _thumb(p, fn, f, max(64, min(w, 1024)))
+            if t:
+                return send_file(t, conditional=True, max_age=3600)
         return send_file(f, conditional=True)
