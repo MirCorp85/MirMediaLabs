@@ -100,6 +100,22 @@ def cmd_crop(a):
     return {"ok": True, "box": [bx0, by0, bx1, by1]}
 
 
+def cmd_faces(a):
+    """Per picture: is there a usable face, how big (px / share of the picture). Picks the identity photo."""
+    out = {}
+    for p in [x for x in a.imgs.split(",") if x]:
+        img = read(p)
+        f = biggest(img)
+        if f is None:
+            out[os.path.basename(p)] = None
+            continue
+        h, w = img.shape[:2]
+        x0, y0, x1, y1 = [float(v) for v in f.bbox]
+        out[os.path.basename(p)] = {"px": round(max(x1 - x0, y1 - y0)), "share": round((x1 - x0) * (y1 - y0) / (w * h), 4),
+                                    "det": round(float(f.det_score), 3)}
+    return {"ok": True, "faces": out}
+
+
 def cmd_box(a):
     f = biggest(read(a.img))
     return {"ok": False, "error": "no face found"} if f is None else {"ok": True, "box": [round(float(v)) for v in f.bbox]}
@@ -119,9 +135,12 @@ def main():
     c.add_argument("--pad", type=float, default=0.9)
     b = sub.add_parser("box")
     b.add_argument("--img", required=True)
+    fa = sub.add_parser("faces")
+    fa.add_argument("--imgs", required=True)
     a = ap.parse_args()
     try:
-        res = cmd_score(a) if a.cmd == "score" else cmd_crop(a) if a.cmd == "crop" else cmd_box(a) if a.cmd == "box" else {"ok": False, "error": "no command"}
+        cmds = {"score": cmd_score, "crop": cmd_crop, "box": cmd_box, "faces": cmd_faces}
+        res = cmds[a.cmd](a) if a.cmd in cmds else {"ok": False, "error": "no command"}
     except Exception as e:                                # always one JSON line, never a traceback on stdout
         res = {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:300])}
     sys.stdout.write(json.dumps(res) + "\n")
