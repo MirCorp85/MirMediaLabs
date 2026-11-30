@@ -2054,7 +2054,10 @@ def run_qimg(job):
         name = save(entry, "cutout", ".png", job, {"mode": "cutout", "engine": "BiRefNet"})
         name = _ai_upscale_image(job, name, c) or name
         return {"files": [name], "text": "BiRefNet · background removed (transparent PNG) · %.1f s" % (time.time() - t0)}
-    if mode == "edit" and len(pics) == 1 and _studio_ready("edit"):    # FLUX-3 Klein replaced the Qwen single-photo edit
+    # The model picked is the one used: Qwen-Image picked = Qwen-Image renders (its LoRAs apply). A single-photo edit
+    # is no longer swapped to FLUX-3 Klein behind the person's back; only an internal tool job that asks for it by
+    # name (job["studio_edit"], e.g. CAST) uses the Studio Klein edit.
+    if mode == "edit" and len(pics) == 1 and job.get("studio_edit") and _studio_ready("edit"):
         try:
             prepare_gpu(job)
             return _studio_image_edit(job, text, pics[0], c, seed)

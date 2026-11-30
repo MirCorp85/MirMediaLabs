@@ -333,8 +333,8 @@ def _ref_of(uid, p, rel):
 
 
 def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", upscale=None):
-    # NB: a single-picture "qimg" edit is routed to FLUX-3 Klein (Studio edit app), which ignores LoRAs — so the Qwen
-    # consistency LoRA only matters for multi-picture edits (e.g. a hero drawn from several photos).
+    # NB: CAST asks for the Studio FLUX-3 Klein single-picture edit by name (studio_edit), which ignores LoRAs — so the
+    # Qwen consistency LoRA only matters for multi-picture edits (e.g. a hero drawn from several photos).
     """Submit one Qwen-Image render and wait. → path of the finished picture (unwatermarked copy when there is one)."""
     st = _ACTIVE.get(aid) or {}
     over = {"mode": "edit" if refs else "generate", "aspect": aspect, "size": size, "model": "base"}
@@ -344,7 +344,8 @@ def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", up
         over["upscale"] = upscale
     # internal + clean: a building block, not a finished piece — no chat card, no watermark, and _take() pulls it out
     # of the library (only the final 3-view sheet goes to the library)
-    req = {"model": "qimg", "prompt": prompt, "refs": refs, "override": over, "literal": True, "internal": True, "clean": True}
+    req = {"model": "qimg", "prompt": prompt, "refs": refs, "override": over, "literal": True, "internal": True, "clean": True,
+           "studio_edit": True}     # CAST is tuned on the Studio FLUX-3 Klein single-photo edit: ask for it by name
     if lora and refs:
         req["loras"] = [{"file": CONSISTENCY_LORA, "strength": 0.8}]
     while True:
