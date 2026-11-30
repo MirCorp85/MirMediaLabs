@@ -45,6 +45,7 @@ Models are a **role**, not a hard-coded dependency. Skills, pipelines, the studi
 **More engines you can add** (picked from the setup wizard, they appear in the model picker as soon as their weights are installed): **FLUX-3 Klein** for fast images and edits, **LTX-2.5** for video with sound and talking pictures, **Qwen-Image-Layered** to split a picture into transparent layers, and **Qwen-Image Turbo** for 8-step quick drafts.
 
 ## New in the latest release
+- **v1.0.41 speed and quality:** an optional Max quality setting, FastH3 and Variety for H3 when their models are installed, VRAM headroom so long renders don't stop, a faster library, and Cast, CopyCat, Studio and song fixes. See the [CHANGELOG](CHANGELOG.md).
 - **Studio:** 100+ one-tap apps (relight, restyle, camera moves, talking photos, upscale, cutouts and more) that run on your own ComfyUI. Missing models download from inside each app.
 - **Motion Studio:** one sentence becomes a narrated film, with a shared **Motion Library** of places, characters, objects and animals.
 - **Kinetic editor:** beat-synced kinetic typography with film effects, rendered locally.

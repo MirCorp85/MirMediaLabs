@@ -1,10 +1,30 @@
 # Changelog
 
-## PC setup v1.0.41 - Cast, ALTER, CopyCat and chat preview fixes (Android app 2.39 unchanged)
+## PC setup v1.0.41 - speed, quality and stability across the lab; Cast, ALTER, CopyCat and chat preview fixes (Android app 2.39 unchanged)
 - **Fix: CopyCat stopped with "Missing nodes: H3MaskToRoleMap".** The swap graph used a small node that Setup never installed. The app now adds it to the engine itself before the engine starts, together with a memory guard that frees RAM before the big H3 models load (CopyCat could crash the engine on 32 GB PCs). Existing installs get it with this update (restart MIR MEDIA LABS once).
 - **Fix: image results looked stretched in the chat.** The live card's picture was a flex child that stretched to the bubble's width while its height was capped, so portrait and square results were squashed. They now keep their own shape; opening them was never affected.
 - **Fix: Cast failed in the installed app with "No module named 'PIL'".** The PC build left Pillow out of the compiled app; it is now compiled in, and the build fails if it's missing.
 - **Fix: ALTER failed with "ffmpeg not found on PATH".** The installed app's ffmpeg comes with a versioned file name, so ALTER's scripts couldn't find it by name. ALTER now hands them `ffmpeg` and `ffprobe` under the expected names, taking ffprobe from the Motion engine when the PC has no other.
+
+**Speed and quality**
+- **Max quality setting** (Settings → General, off by default): new ⚙ defaults use H3 max resolution and full steps, full VACE quality and max-size Qwen-Image and Klein pictures. Values you saved are kept. New series, Remix and Motion Studio AI scenes follow it.
+- **FastH3:** when its model file is installed, H3 offers FastH3 (about 1.5x faster than Turbo 8 at the same look) and uses it by default; modes it can't do fall back to Turbo 8. Nothing changes without the file.
+- **Variety** for H3 Turbo 4-step (opt-in): each seed gets its own shot instead of near-identical takes, about 12 s extra. Needs the ReDiverse LoRA in ComfyUI's loras folder.
+- **Engine:** ComfyUI keeps 1.5 GB of VRAM free so long H3 jobs spill to RAM instead of stopping with "out of memory"; SageAttention is switched on when it is installed.
+- **GPU hand-off:** starting a render frees the chat model, narrator and ComfyUI's idle cache, and keeps the chat model from reloading mid-render. CopyCat and Design take the GPU in the right order.
+- **Library:** faster folder scans, bigger pages and browser caching, so the grid and viewer open at once. The phone's Library tab shows the library again.
+
+**Fixes**
+- **Cast:** type `@` in the chat to pick a character; `@Name` sends the full-body hero picture in frame-based video modes; the chosen style is applied to photo-made heroes and changing it rebuilds the hero; the real face photo is used when photo 1 has no face; no invented tattoos; smaller thumbnails in the character grid.
+- **Image:** the model you pick is the one that renders (a single-photo Qwen-Image edit was silently sent to Klein).
+- **H3 first/last frames:** pictures of a different shape are cropped to fill the clip instead of stretched.
+- **CopyCat:** starts ComfyUI when opened, restarts its helper if it dies, Recent jobs are shared across your devices, live previews follow the live-preview setting, no empty library saves, no console windows.
+- **Studio:** portrait clips keep their orientation; the SeedVR2 video upscale is capped at 1920 px (a 1080x1920 clip no longer runs out of memory).
+- **Songs:** Spanish section tags work, the song key is normalised before rendering, and Spanish lyrics are timed with a Spanish prompt.
+- **Narrator:** the voice worker gets one automatic retry if it fails to start.
+- **Renders:** the engine is started before its model check; ffmpeg and Remotion no longer flash console windows or wait on input.
+- **LoRA browser:** minor-related catalogue entries are always hidden.
+- **VIRAL:** the brief shows under its heading on the Overview.
 
 ## PC setup v1.0.40 + Android app 2.39 - Cast, Motion/Kinetic fix, EXPLAINED and Rank Reel removed
 - **Cast** (`/cast`, Tools → Cast, dock): character packs. Drop photos or describe someone and the lab draws a hero, back view and face close-up and puts them on ONE reference sheet. Type `@Name` in any lab prompt and the pack's sheet + locked description go with the request. "Use in CopyCat" opens CopyCat. Optional identity scores use InsightFace ArcFace (non-commercial) through a separate Python you set as `face_python` (or `MML_FACE_PYTHON`); without it packs still build.
