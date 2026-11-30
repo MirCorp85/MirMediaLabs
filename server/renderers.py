@@ -2235,6 +2235,10 @@ def run_ace(job):
                       "", tags, flags=re.I).strip(" ,.") or "same song, polished studio mix"
     lyrics = lyrics or "[instrumental]"
     bpm, key = bpm or 120, key or "C major"
+    # the node takes exactly "<Note> major|minor": the tag writer sometimes answers "C Major" / "A min" and ComfyUI rejected the whole graph
+    km = re.match(r"^\s*([A-Ga-g])\s*(#|b|sharp|flat)?\s*(maj(?:or)?|min(?:or)?|m)?\s*$", str(key), re.I)
+    key = "%s%s %s" % (km.group(1).upper(), {"sharp": "#", "flat": "b"}.get((km.group(2) or "").lower(), km.group(2) or ""),
+                       "minor" if (km.group(3) or "major").lower() in ("m", "min", "minor") else "major") if km else "C major"
     source = auds[0] if auds else None
     if source:
         secs = min(media_seconds(source) or secs, 300.0)
