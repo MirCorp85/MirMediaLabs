@@ -357,15 +357,60 @@ def _watch(jid, t0=None, gpu=True, kind="job"):
             with _LOCK:
                 _ACTIVE.discard(jid)
             _gpu_give()
+    names = None
     if st == "succeeded":
         for i in range(5):                        # download hiccups: retry with backoff
-            if _to_library(jid, kind, info) is not None:
+            names = _to_library(jid, kind, info)
+            if names is not None:
                 break
             time.sleep(15 * (i + 1))
         else:
             return                                # stays pending: retried on the next lab start
+    try:                                          # every device's "Recent jobs" learns the outcome, page open or not
+        runs_merge(status={jid: ({"succeeded": "succeeded", "gone": "expired"}.get(st, "failed"),
+                                 (names or [None])[0])})
+    except Exception:
+        pass
     if st in ("succeeded", "failed", "gone"):
         _pending(jid, drop=True)
+
+
+# ── SHARED RUN HISTORY: upstream keeps "Recent jobs" and the open run in each browser's localStorage, so a phone never
+#    saw the jobs a PC started. The page (overlay openjutsu.tsx) mirrors its list here and merges it back on load.
+RUNS_MAX = 40
+
+
+def _runs_file():
+    return os.path.join(_core().DATA, "copycat_runs.json")
+
+
+def runs():
+    lst = _core().load_json(_runs_file(), [])
+    return lst if isinstance(lst, list) else []
+
+
+def runs_merge(incoming=None, clear=False, status=None):
+    """Upsert page runs by id (newer startedAt first). `status` = {id: (status, result)} from the server watcher."""
+    with _LOCK:
+        cur = [] if clear else runs()
+        by = {r.get("id"): r for r in cur if isinstance(r, dict) and r.get("id")}
+        for r in incoming or []:
+            if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("kind"), str):
+                continue
+            r = {k: r[k] for k in ("id", "kind", "margin", "clips", "clipSeconds", "startedAt", "frames", "status", "result")
+                 if k in r}
+            old = by.get(r["id"]) or {}
+            if old.get("status") and r.get("status") in (None, "expired"):
+                r["status"], r["result"] = old["status"], old.get("result")     # a finished state is never undone
+            by[r["id"]] = {**old, **r}
+        for jid, (st, res) in (status or {}).items():
+            if jid in by and by[jid].get("status") in (None, "expired"):
+                by[jid]["status"] = st
+                if res:
+                    by[jid]["result"] = res
+        out = sorted(by.values(), key=lambda r: -(r.get("startedAt") or 0))[:RUNS_MAX]
+        _core().save_json(_runs_file(), out)
+    return out
 
 
 def _track(jid, kind, gpu=False):
@@ -526,6 +571,20 @@ def register(app, hk):
     @app.route("/api/copycat/status")
     def cc_status():
         return jsonify(status())
+
+    @app.route("/api/copycat/runs", methods=["GET", "POST"])
+    def cc_runs():
+        """Shared CopyCat run list: GET -> {runs, live}; POST [runs] (upsert) or {clear: true}."""
+        if request.method == "POST":
+            if not _same_origin():
+                return jsonify({"error": "cross-origin"}), 403
+            b = request.get_json(silent=True)
+            if isinstance(b, dict) and b.get("clear"):
+                return jsonify({"runs": runs_merge(clear=True)})
+            return jsonify({"runs": runs_merge(b if isinstance(b, list) else [])})
+        pend = _core().load_json(_pending_file(), {})       # jobs a watcher still follows = running somewhere
+        live = {jid: {"status": "running"} for jid, v in pend.items() if (v or {}).get("kind", "job") != "picture"}
+        return jsonify({"runs": runs(), "live": live})
 
     @app.route("/api/copycat/<act>", methods=["POST"])
     def cc_act(act):
