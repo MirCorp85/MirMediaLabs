@@ -40,8 +40,7 @@ def _ffbin():
     b = os.path.join(WORK, "bin")
     os.makedirs(b, exist_ok=True)
     pairs = [(src, os.path.join(b, "ffmpeg" + ext))]
-    probe = os.path.join(os.path.dirname(src), "ffprobe" + ext)
-    probe = probe if os.path.isfile(probe) else shutil.which("ffprobe")
+    probe = _ffprobe(os.path.dirname(src), ext)
     if probe:
         pairs.append((probe, os.path.join(b, "ffprobe" + ext)))
     for s, d in pairs:
@@ -54,6 +53,24 @@ def _ffbin():
         except OSError:
             shutil.copy2(s, d)
     return b
+
+
+def _ffprobe(ff_dir, ext):
+    """ffprobe: next to ffmpeg, on PATH, or the one the Motion engine's Remotion compositor ships (installed copies
+    get ffmpeg from imageio-ffmpeg, which has no ffprobe)."""
+    p = os.path.join(ff_dir, "ffprobe" + ext)
+    if os.path.isfile(p):
+        return p
+    p = shutil.which("ffprobe")
+    if p:
+        return p
+    try:
+        import glob
+        import engines
+        hits = glob.glob(os.path.join(engines.motion(), "node_modules", "@remotion", "compositor-*", "ffprobe" + ext))
+        return hits[0] if hits else None
+    except Exception:
+        return None
 
 
 def _env():
