@@ -51,12 +51,44 @@ def _open(port):
         return False
 
 
+_COMFY_BOOT = threading.Lock()
+
+
+def comfy_up():
+    return _open(8188)
+
+
+def ensure_comfy(wait=0):
+    """CopyCat needs ComfyUI itself on :8188 (its setup check, model lists and the proxy all point there). Starts the
+    lab's ComfyUI engine when it's down. wait=0 -> kick it off in the background and return at once."""
+    if comfy_up():
+        return True
+
+    def boot():
+        if not _COMFY_BOOT.acquire(blocking=False):
+            return                                # a start is already in flight
+        try:
+            import comfy
+            comfy.start(wait=True, timeout=300)
+        except Exception as e:
+            print("[copycat] ComfyUI start failed: %s" % e)
+        finally:
+            _COMFY_BOOT.release()
+
+    threading.Thread(target=boot, daemon=True, name="copycat-comfy").start()
+    t0 = time.time()
+    while wait and time.time() - t0 < wait and not comfy_up():
+        time.sleep(1)
+    return comfy_up()
+
+
 def installed():
     return os.path.isfile(NEXT_BIN) and os.path.isfile(PROXY_EXE) and os.path.isdir(os.path.join(ROOT, ".next"))
 
 
 def status():
-    return {"installed": installed(), "app": _open(APP_PORT), "proxy": _open(PROXY_PORT), "url": BASE}
+    return {"installed": installed(), "app": _open(APP_PORT), "proxy": _open(PROXY_PORT), "comfy": comfy_up(),
+            "url": BASE}
 
 
 def _spawn(cmd, name, env=None):
@@ -385,6 +417,16 @@ def proxy(sub):
         if not st["app"]:
             return jsonify({"error": "CopyCat didn't start", "status": st,
                             "log": os.path.join(LOGS, "app.log")}), 503
+    s = (sub or "").strip("/")
+    if not comfy_up():
+        # opening CopyCat boots ComfyUI in the background; any API call (setup check, model lists, job / picture
+        # submit) waits for it, so the app never reports "Could not check ComfyUI"
+        if s.startswith("api/"):
+            if not ensure_comfy(wait=240):
+                return jsonify({"error": "ComfyUI is still starting (engine on :8188). Try again in a moment.",
+                                "log": os.path.join(_core().LOGS, "comfy_engine_err.log")}), 503
+        elif request.method == "GET":
+            ensure_comfy()
     hdr = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     hdr["Host"] = "127.0.0.1:%d" % APP_PORT
     hdr["Accept-Encoding"] = "identity"           # keep SSE frames unbuffered
@@ -488,6 +530,7 @@ def register(app, hk):
         if not hk["is_owner"]():
             return jsonify({"ok": False, "error": "owner only"}), 403
         if act == "start":
+            ensure_comfy()
             return jsonify(dict(ensure(wait=30), ok=True))
         if act == "stop":
             return jsonify({"ok": True, "stopped": stop()})
