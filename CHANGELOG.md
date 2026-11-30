@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Fix: image results looked stretched in the chat.** The live card's picture was a flex child that stretched to the bubble's width while its height was capped, so portrait and square results were squashed. They now keep their own shape; opening them was never affected.
 - **Fix: Cast failed in the installed app with "No module named 'PIL'".** The PC build left Pillow out of the compiled app; it is now compiled in, and the build fails if it's missing.
 - **Fix: ALTER failed with "ffmpeg not found on PATH".** The installed app's ffmpeg comes with a versioned file name, so ALTER's scripts couldn't find it by name. ALTER now hands them `ffmpeg` (and `ffprobe` when one is available) under the expected names.
 
