@@ -68,6 +68,13 @@ ACT_MOTION = {"speech": "gives a passionate speech, gesturing", "talk": "talks e
 
 
 # ── Media Lab calls  ──
+def _scene_quality():
+    """AI scene render size: high + turbo8 by default; max + the full model with the best-quality setting."""
+    if core.prefs().get("quality_max") is True:
+        return {"res": "max", "quality": "full"}
+    return {"res": "high", "quality": "turbo8"}
+
+
 def _call(path, body=None, timeout=180):
     req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json"}, method="POST" if body is not None else "GET")
@@ -265,7 +272,7 @@ def build(p, log, save, stop, sid=""):
             motion = ("%s %s. %s. Smooth, expressive, natural character animation with clear body movement and facial acting; the camera "
                       "moves gently (slow push-in). Keep the character design exactly as in the first frame. No text." % (cname, act, b.get("line", "")[:160]))
             out = _run({"model": "h3", "prompt": motion, "refs": [_upload(kf)],
-                        "override": {"mode": "i2v", "aspect": "16:9", "res": "high", "seconds": 6, "quality": "turbo8"}}, stop, "animate %d" % (k + 1), sid)
+                        "override": dict({"mode": "i2v", "aspect": "16:9", "seconds": 6}, **_scene_quality())}, stop, "animate %d" % (k + 1), sid)
             vid = next((x for x in out if x.lower().endswith((".mp4", ".webm", ".mov"))), out[0])
             shutil.copy2(vid, raw)
         p["stage_note"] = "AI scene %d/%d · smoothing" % (k + 1, len(keys))
