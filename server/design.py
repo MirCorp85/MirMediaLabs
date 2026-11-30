@@ -98,19 +98,20 @@ def status():
 # ── GPU handoff (same rules as CopyCat: never steal from another lab render; ComfyUI queues us behind it) ──
 def _gpu_take():
     core = _core()
+    try:                                          # snapshot BEFORE render_lock: it offloads every GPU model
+        snap = [(m["name"], m.get("context_length")) for m in
+                core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
+    except Exception:
+        snap = []
     with _LOCK:
         held = core.rendering()
         if held and not str(held.get("job", "")).startswith("design"):
             return False
         first = not _ACTIVE
-        core.render_lock("design", offload=False)      # it parks the loaded models itself
+        core.render_lock("design", offload=False)      # lock under _LOCK; offload outside it (it can take a while)
+    core.offload_gpu("design")
     if first:
-        try:
-            parked = [(m["name"], m.get("context_length")) for m in
-                      core.requests.get(core.OLLAMA + "/api/ps", timeout=5).json().get("models", [])]
-        except Exception:
-            parked = []
-        _PARKED[:] = parked or _PARKED
+        _PARKED[:] = snap or _PARKED
         core.evict_ollama()
     return True
 

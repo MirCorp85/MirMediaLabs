@@ -134,7 +134,8 @@
   function icons() { try { window.MI && MI.hydrate ? MI.hydrate(document) : window.MI && MI.scan && MI.scan(document); } catch (e) { } }
   function api(p, o) { return fetch(p, o).then(function (r) { return r.json().then(function (j) { if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }); }
   function post(p, b) { return api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }); }
-  function furl(c, f) { return 'api/assets/file?id=' + encodeURIComponent(c.id) + '&f=' + encodeURIComponent(f) + '&t=' + Math.round(c.updated || 0); }
+  // w: a small cached thumbnail for grids and tiles (the server ignores it where thumbnails aren't available)
+  function furl(c, f, w) { return 'api/assets/file?id=' + encodeURIComponent(c.id) + '&f=' + encodeURIComponent(f) + '&t=' + Math.round(c.updated || 0) + (w ? '&w=' + w : ''); }
   function scls(v, k) { if (v == null) return 'r'; var lo = k === 'side' ? 0.25 : 0.45; return v >= lo + 0.1 ? 'g' : v >= lo ? 'a' : 'r'; }
   function busy(c) { return c.build && (c.build.state === 'running'); }
 
@@ -152,7 +153,7 @@
   function grid() {
     var h = '<div class="newc" data-a="new">' + mi('plus') + '<span>New character</span></div>';
     S.list.forEach(function (c) {
-      var th = c.files.hero || c.files.front ? ' style="background-image:url(\'' + furl(c, c.files.hero || c.files.front) + '\')"' : '';
+      var th = c.files.hero || c.files.front ? ' style="background-image:url(\'' + furl(c, c.files.hero || c.files.front, 384) + '\')"' : '';
       var b = [];
       if (c.score != null) b.push('<span class="sc ' + scls(c.score) + '">ID ' + c.score.toFixed(2) + '</span>');
       if (c.kit) b.push('<span class="sc g">CopyCat kit</span>');
@@ -170,7 +171,7 @@
 
   function tile(c, k) {
     var f = c.files[k], v = c.scores[k], sq = k === 'face';
-    return '<div class="vt"><div class="im' + (sq ? ' sq' : '') + '"' + (f ? ' data-zoom="' + furl(c, f) + '" style="background-image:url(\'' + furl(c, f) + '\')"' : '') + '></div>' +
+    return '<div class="vt"><div class="im' + (sq ? ' sq' : '') + '"' + (f ? ' data-zoom="' + furl(c, f) + '" style="background-image:url(\'' + furl(c, f, 512) + '\')"' : '') + '></div>' +
       '<div class="ft"><span>' + esc(VIEW_LABEL[k] || k) + '</span><span class="sp"></span>' +
       (k in (c.scores || {}) ? '<span class="sc ' + scls(v, k) + '">' + (v == null ? 'no face' : v.toFixed(2)) + '</span>' : '') +
       (c.files.hero && !busy(c) ? '<button class="eb" data-redo="' + k + '" title="Redraw this view">' + mi('refresh') + '</button>' : '') + '</div></div>';
@@ -197,7 +198,7 @@
     if (busy(c)) h += '<div class="state">' + mi('hourglass') + ' ' + esc(b.msg || ('Building ' + (b.step || '') + '…')) + '</div>';
     if (b.state === 'error') h += '<div class="state err">' + esc(b.error || b.msg) + '</div>';
     if (b.state === 'pick' && (b.cands || []).length) {
-      h += '<div class="sec">Pick the hero</div><div class="cands">' + b.cands.map(function (f) { return '<img src="' + furl(c, f) + '" data-pick="' + esc(f) + '">'; }).join('') + '</div>';
+      h += '<div class="sec">Pick the hero</div><div class="cands">' + b.cands.map(function (f) { return '<img src="' + furl(c, f, 512) + '" data-pick="' + esc(f) + '">'; }).join('') + '</div>';
     }
     if (b.flags && b.flags.length && !busy(c)) h += '<div class="state">' + mi('warn') + ' Still weak after a redraw: ' + esc(b.flags.map(function (k) { return VIEW_LABEL[k] || k; }).join(', ')) + ' — redraw them again or replace the hero.</div>';
     h += '<div class="dt"><div style="display:flex;flex-direction:column;gap:10px">';
