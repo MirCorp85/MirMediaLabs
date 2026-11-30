@@ -946,6 +946,27 @@ def _store_ref(stem, ext, owner=None):
     return name
 
 
+# @Name in a mode that uses the picture AS a frame or as one person gets the full-body hero, not the 3-panel sheet
+_CAST_SINGLE = {"h3": ("i2v", "flf2v", "keyframes", "story", "sing", "swap"), "ltx": None}   # None = every mode
+
+
+def _cast_single(model, body):
+    """Does this request use an attached picture as a frame / as one person (-> CAST hero), not as an identity sheet?"""
+    if model not in _CAST_SINGLE:
+        return False
+    if _CAST_SINGLE[model] is None:
+        return True
+    try:
+        over = body.get("override") if isinstance(body.get("override"), dict) else None
+        mode = params.get(model, uid=uid(), override=over,
+                          saved_ok=not (body.get("series") or getattr(g, "series_runner", False))).get("mode")
+        if body.get("params") and not over:
+            mode = (body["params"] or {}).get("mode") or mode
+        return mode in _CAST_SINGLE[model]
+    except Exception:
+        return False
+
+
 def _keep_clean(files, owner):
     """ref_clean_<library name>: the render before its watermark, owned by the person (series.attach prefers it)."""
     for fn in files:
@@ -1093,7 +1114,7 @@ def generate():
     asked = [os.path.basename(str(n)) for n in (body.get("refs") or [])]
     try:                                       # @Name → CAST character: name + locked description + reference sheet
         import characters
-        prompt, cast_refs = characters.expand_mentions(uid(), prompt, len(asked))
+        prompt, cast_refs = characters.expand_mentions(uid(), prompt, len(asked), single=_cast_single(model, body))
         asked += [_cast_ref(src, name) for src, name in cast_refs]
     except Exception as e:                     # noqa: BLE001
         print("[cast] @mention skipped:", e)

@@ -245,8 +245,10 @@ def _mkey(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
-def expand_mentions(uid, prompt, start_index=0):
-    """→ (prompt, [(picture_path, name)]). Pictures are numbered after the person's own attachments (start_index)."""
+def expand_mentions(uid, prompt, start_index=0, single=False):
+    """→ (prompt, [(picture_path, name)]). Pictures are numbered after the person's own attachments (start_index).
+    single: the engine/mode uses the picture AS a frame or as one person (H3 image→video, first+last, keyframes,
+    storyboard, sing, swap; LTX) → the full-body hero, never the 3-panel sheet (it became the first frame)."""
     global _MENTION
     import re
     if not prompt or "@" not in prompt:
@@ -267,7 +269,8 @@ def expand_mentions(uid, prompt, start_index=0):
             return mt.group(0)
         if not any(x[0]["id"] == c["id"] for x in found):
             f = c["files"]
-            found.append((c, next((k for k in ("ref_sheet", "copycat", "front", "hero") if f.get(k)), None)))
+            order = ("hero", "front", "copycat", "ref_sheet") if single else ("ref_sheet", "copycat", "front", "hero")
+            found.append((c, next((k for k in order if f.get(k)), None)))
         return c["name"]
 
     text = _MENTION.sub(sub, prompt)
