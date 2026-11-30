@@ -308,8 +308,30 @@ def save_pref(key, value):
 
 
 # ── library index (output file → model / prompt / job) ─────────────────────
+# The index used to be parsed from disk on every call (once per thumbnail, once per library page). Now it is parsed
+# only when the file on disk changed (size + modified time). index() hands out a copy because callers add to it and
+# save; nested entries are shared, so copy an entry before changing it.
+_JSON_SEEN = {}                  # path -> ((mtime_ns, size), parsed)
+
+
+def _json_cached(path):
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    hit = _JSON_SEEN.get(path)
+    if hit and hit[0] == sig:
+        return hit[1]
+    data = load_json(path, {})
+    if not isinstance(data, dict):
+        data = {}
+    _JSON_SEEN[path] = (sig, data)
+    return data
+
+
 def index():
-    return load_json(INDEX_FILE, {})
+    return dict(_json_cached(INDEX_FILE))
 
 
 def index_add(name, meta):
