@@ -74,8 +74,12 @@ What the lab CANNOT do (say so plainly first, then offer the closest thing it ca
 
 LYRIC_TAGS = {"intro": "Intro", "verse": "Verse", "pre-chorus": "Pre-Chorus", "prechorus": "Pre-Chorus", "chorus": "Chorus",
               "post-chorus": "Post-Chorus", "postchorus": "Post-Chorus", "bridge": "Bridge", "outro": "Outro",
-              "instrumental": "Instrumental", "solo": "Solo", "hook": "Chorus", "refrain": "Chorus"}
-_TAG = re.compile(r"^\[\s*([A-Za-z-]+)(?:\s*\d+)?(?:\s*[-:–]\s*[^\]]{1,30})?\s*\]$")
+              "instrumental": "Instrumental", "solo": "Solo", "hook": "Chorus", "refrain": "Chorus",
+              # Spanish section names -> the English tags every song engine was trained on
+              "verso": "Verse", "estrofa": "Verse", "coro": "Chorus", "estribillo": "Chorus", "puente": "Bridge",
+              "pre-coro": "Pre-Chorus", "precoro": "Pre-Chorus", "post-coro": "Post-Chorus", "introducción": "Intro",
+              "introduccion": "Intro", "final": "Outro", "cierre": "Outro", "interludio": "Instrumental"}
+_TAG = re.compile(r"^\[\s*([A-Za-zÀ-ÿ-]+)(?:\s*\d+)?(?:\s*[-:–]\s*[^\]]{1,30})?\s*\]$")
 _DIRECTION = re.compile(r"^\((?:soft|softly|whisper|whispered|whispering|spoken|speaking|quiet|quietly|gently|loud|loudly|shout|"
                         r"shouted|fade|fading|echo|echoing|repeat|humming|hum|ad-?libs?|x\s*\d)[^)]*\)\s*", re.I)
 
