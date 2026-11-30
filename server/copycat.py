@@ -144,7 +144,7 @@ def _gpu_take():
         if held and not str(held.get("job", "")).startswith("copycat"):
             return False                          # another lab render owns the GPU; ComfyUI queues us behind it
         first = not _ACTIVE
-        core.render_lock("copycat")
+        core.render_lock("copycat", offload=False)     # it parks the loaded models itself
     if first:
         try:
             parked = [(m["name"], m.get("context_length")) for m in

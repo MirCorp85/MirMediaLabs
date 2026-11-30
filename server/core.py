@@ -771,12 +771,75 @@ RENDER_LOCK = os.path.join(DATA, "rendering.lock")
 RENDER_LOCK_MAX_S = 3 * 3600                    # a lock older than this is stale (crash) and ignored
 
 
-def render_lock(job_id=""):
+def render_lock(job_id="", offload=True):
+    """Take the GPU for a render. offload=True also clears every local model holding VRAM (offload_gpu); a caller that
+    must snapshot what is loaded first passes offload=False and calls offload_gpu() itself."""
     try:
         with open(RENDER_LOCK, "w", encoding="utf-8") as f:
             json.dump({"job": job_id, "t": time.time(), "pid": os.getpid()}, f)
     except OSError:
         pass
+    if offload:
+        offload_gpu(job_id)
+    _start_render_guard()
+
+
+# RENDER GUARD: offloading once at the start isn't enough. A background caller that ignores gpu_wait() can pull an LLM
+# back into memory mid-render, and ComfyUI then fails with "MemoryError: cannot allocate memory". While the lock
+# exists, evict any Ollama model that comes back, every 10 s.
+_GUARD = {"t": None}
+GUARD_EVERY_S = 10
+
+
+def _evict_quiet(base):
+    try:
+        for m in requests.get(base + "/api/ps", timeout=3).json().get("models", []):
+            requests.post(base + "/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=20)
+            print("[gpu] render guard: evicted %s (reloaded mid-render)" % m["name"])
+    except Exception:
+        pass
+
+
+def _render_guard():
+    try:
+        while rendering():
+            _evict_quiet(OLLAMA)
+            time.sleep(GUARD_EVERY_S)
+    finally:
+        _GUARD["t"] = None
+
+
+def _start_render_guard():
+    t = _GUARD["t"]
+    if t is not None and t.is_alive():
+        return
+    t = threading.Thread(target=_render_guard, name="render-guard", daemon=True)
+    _GUARD["t"] = t
+    t.start()
+
+
+def offload_gpu(why=""):
+    """When a render starts, every local model holding VRAM offloads: Ollama models, the expressive narrator worker,
+    and ComfyUI's idle cache (never while it is executing a prompt). → list of what was offloaded."""
+    done = []
+    evict_ollama()
+    done.append("ollama")
+    try:
+        import tts_expressive as _tx
+        _tx.unload()
+        done.append("tts-expressive")
+    except Exception:
+        pass
+    try:
+        import comfy as _c
+        q = requests.get(_c.BASE + "/queue", timeout=3).json()
+        if not (q.get("queue_running") or q.get("queue_pending")):
+            requests.post(_c.BASE + "/free", json={"unload_models": True, "free_memory": True}, timeout=30)
+            done.append("comfy-cache")
+    except Exception:
+        pass
+    print("[gpu] render %s: offloaded %s" % (why or "?", ", ".join(done)))
+    return done
 
 
 def render_unlock():
