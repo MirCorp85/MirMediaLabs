@@ -92,7 +92,7 @@ $appArgs = $common + @("--standalone", "--include-package=openai", "--include-pa
 & $py @appArgs
 if ($LASTEXITCODE) { throw 'Nuitka (app) failed' }
 Assert-AllDlls "$appOut\report.xml" 'app'
-Assert-Modules "$appOut\report.xml" @('PIL.Image', 'kinetic', 'motion_wizard', 'motion_library', 'remotion', 'freefield', 'copycat', 'design', 'characters', 'series_assets')
+Assert-Modules "$appOut\report.xml" @('PIL.Image', 'engine_nodes', 'kinetic', 'motion_wizard', 'motion_library', 'remotion', 'freefield', 'copycat', 'design', 'characters', 'series_assets')
 $dist = Join-Path $appOut 'app_main.dist'
 
 # 3. payload = compiled app + Android update folder + icon (never data\, never source)

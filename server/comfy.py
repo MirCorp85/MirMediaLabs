@@ -96,7 +96,20 @@ def up():
     return False
 
 
+def _own_nodes():
+    """The lab's own node packs (engine_nodes) go into the engine before it starts. If the engine is already running
+    it only sees them after its next start, so say so in the log."""
+    try:
+        import engine_nodes
+        wrote = engine_nodes.install(os.path.join(COMFY_ROOT, "ComfyUI", "custom_nodes"))
+        if wrote and up():
+            console.emit("engine", "added node pack(s) %s: restart the engine to load them" % ", ".join(wrote))
+    except Exception:
+        pass
+
+
 def start(wait=True, timeout=240):
+    _own_nodes()
     with _LOCK:
         if up():
             return True
