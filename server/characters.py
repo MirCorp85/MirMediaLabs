@@ -60,7 +60,9 @@ MARKS_Q = ("First line: 'MIRROR: yes' if this is a photo taken in a mirror (a re
 STYLES = {
     "photo": "Photorealistic studio photograph, natural skin texture and pores, sharp focus, 85mm lens, soft even key light.",
     "cinematic": "Cinematic film still look, photoreal, subtle film grain, soft studio light, true-to-life colours.",
-    "pixar": "Stylised 3D animated feature-film character, soft subsurface skin, appealing proportions, clean studio render.",
+    "pixar": "Modern 3D animated feature-film CG character (like a big-studio animated movie): smooth stylised skin with no "
+             "pores, big expressive eyes, slightly exaggerated appealing proportions, simplified soft shapes, soft subsurface "
+             "glow, clean bright studio CG render.",
     "anime": "Clean modern anime character art, crisp line art, cel shading, flat studio background.",
     "cartoon": "Bright 2D cartoon character design, bold clean outlines, flat colours, friendly shapes.",
 }
