@@ -71,8 +71,9 @@ def attached_text(paths):
 def ffmpeg(args, timeout=300):
     if not os.path.isfile(core.FFMPEG):
         raise RuntimeError("ffmpeg not found at %s" % core.FFMPEG)
-    r = subprocess.run([core.FFMPEG, "-y", "-v", "error"] + args, capture_output=True, text=True,
-                       timeout=timeout, creationflags=core.NO_WINDOW)
+    r = subprocess.run([core.FFMPEG, "-nostdin", "-y", "-v", "error"] + args, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=timeout, creationflags=core.NO_WINDOW)   # no stdin: a parent with
+                                                                                                  # an invalid one = WinError 6
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: %s" % (r.stderr or "")[-300:])
 
