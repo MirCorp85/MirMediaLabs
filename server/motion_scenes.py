@@ -24,7 +24,7 @@ import uuid
 
 import core
 
-API = "http://127.0.0.1:5400"
+API = "http://127.0.0.1:%d" % core.PORT       # this lab, on the port mml_config.json sets (not a fixed 5400)
 FFX = core.FFMPEG or "ffmpeg"
 FFP = (os.path.join(os.path.dirname(FFX), "ffprobe" + (".exe" if os.name == "nt" else "")) if os.path.dirname(FFX) else "ffprobe")
 if not os.path.isfile(FFP):
