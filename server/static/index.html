@@ -1018,6 +1018,29 @@ canvas.mb-dna{display:block;width:100%;height:40px;margin-top:6px}
 .mb-hint{text-align:right;font-size:10.5px;color:var(--faint)}
 .mb:not(.fold) .mb-hint{display:none}
 .mb{margin-bottom:8px}
+/* panel activity cards (CAST, CopyCat, Design, Studio …): one live card per piece of panel work, pinned under the chat */
+#pa-live{display:flex;flex-direction:column;gap:8px;align-self:stretch}
+#pa-live:empty{display:none}
+.pa{align-self:flex-start;width:min(440px,100%);box-sizing:border-box;padding:10px 12px;border-radius:14px;border-bottom-left-radius:6px;border:1px solid var(--line);background:var(--panel);--pac:var(--acc)}
+.pa.done{--pac:var(--grn)}.pa.error{--pac:var(--red)}.pa.cancelled{--pac:var(--faint)}.pa.queued,.pa.waiting{--pac:var(--yellow)}
+.pa-h{display:flex;gap:10px;align-items:center;min-width:0}
+.pa-ic{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--pac);background:color-mix(in srgb,var(--pac) 16%,transparent)}
+.pa-tx{flex:1;min-width:0}.pa-tx b{display:block;font-size:12.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-tx b span{color:var(--pac);font-weight:700;letter-spacing:.06em}
+.pa-tx small{display:block;color:var(--dim);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-t{flex:none;font:11px var(--mono);color:var(--faint);font-style:normal}
+.pa-live{display:flex;gap:7px;align-items:center;margin:8px 0 6px;font:11px var(--mono);color:var(--dim);min-width:0}
+.pa-live .d{flex:none;width:6px;height:6px;border-radius:50%;background:var(--pac);animation:plpulse 1s infinite}
+.pa-live span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-live b{flex:none;color:var(--pac)}
+.pa-bar{position:relative;height:4px;border-radius:3px;overflow:hidden;background:var(--line2)}
+.pa-bar i{position:absolute;inset:0 auto 0 0;width:30%;border-radius:3px;background:var(--pac);animation:pa-ind 1.4s ease-in-out infinite}
+.pa-bar.det i{animation:none;transition:width .6s}
+@keyframes pa-ind{0%{left:-30%}100%{left:100%}}
+.pa-res{display:block;margin-top:8px;width:100%;max-height:220px;object-fit:contain;border-radius:10px;background:#000;cursor:pointer}
+.pa-err{margin-top:6px;color:var(--red);font-size:11.5px}
+.pa-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+@media (max-width:860px){.pa{width:100%}.pa-res{max-height:180px}}
+@media (prefers-reduced-motion:reduce){.pa *{animation:none!important}}
 @keyframes mbspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.mb *{animation:none!important}}
 </style>
@@ -1863,7 +1886,7 @@ function openVoice(){head('volume','var(--panel2)','MirAI VOICE');
     openSheet()})}
 function renderThread(jobs){
   const t=$('#thread');
-  if(!jobs.length){t.innerHTML=`<div class="welcome"><img src="/static/icon-512.png" alt=""><h3>MIR MEDIA LABS</h3>Just say what you want — <b>MirAI</b> picks the right model, skill or pipeline, or simply answers.<br>Prefer control? Pick a model yourself on the left. Attach pictures, clips, songs or text with ${MI.html('attach')}.</div>`;return}
+  if(!jobs.length){t.innerHTML=`<div class="welcome"><img src="/static/icon-512.png" alt=""><h3>MIR MEDIA LABS</h3>Just say what you want — <b>MirAI</b> picks the right model, skill or pipeline, or simply answers.<br>Prefer control? Pick a model yourself on the left. Attach pictures, clips, songs or text with ${MI.html('attach')}.</div>`;paMount();return}
   const open=new Set($$('#thread details[open]').map(d=>d.dataset.id));
   t.innerHTML=jobs.slice().reverse().map(j=>{const m=MODELS[j.model]||{};
     const live=j.status==='running'||j.status==='queued';
@@ -1883,7 +1906,7 @@ function renderThread(jobs){
       ${j.output?`<details data-id="${j.id}" ${open.has(j.id)?'open':''}><summary>details</summary><pre>${esc(j.output)}</pre></details>`:''}`;
     const lab=`<div class="msg lab" data-job="${j.id}" data-model="${j.model}" style="--mc:${m.color||'#888'}"><div class="meta"><span class="chip">${esc(m.label||j.model)}</span>${j.pipeline&&j.step&&live?`<span class="pl-tag">step ${esc(j.step)}</span>`:''}<span class="st ${j.status}">${j.status.toUpperCase()}${t2?' · <span class="tm">'+t2+'</span>':''}</span>${j.finished?`<span>${stamp(j.finished)}</span>`:''}</div>${j.route?`<div class="route" title="${esc(String(j.route.by||'').startsWith('muse')?'decided by MirAI'+(j.route.by.includes(' · ')?' on '+j.route.by.split(' · ')[1]:''):'decided by the quick rules')}">${MI.html('sparkle','sm')} MirAI${(j.route.by||'').includes(' · ')?' · '+esc(j.route.by.split(' · ')[1]):''} chose <b>${esc(j.route.label)}</b>${j.route.why?` <span>— ${esc(j.route.why)}</span>`:''}</div>`:''}${loraLine(j)}${planHTML(j)}${body}</div>`;
     return me+lab}).join('');
-  if(stick)t.scrollTop=t.scrollHeight;
+  paMount();if(stick)t.scrollTop=t.scrollHeight;
   $$('#thread [data-c]').forEach(b=>b.onclick=()=>api('/api/jobs/'+b.dataset.c+'/cancel',{method:'POST'}).then(()=>{toast('Cancelling…');pollJobs(true)}).catch(e=>toast(e.message)));
   $$('#thread [data-r]').forEach(b=>b.onclick=()=>{const j=jobs.find(x=>x.id===b.dataset.r);if(!j)return;setModel(j.route?'auto':j.model);$('#prompt').value=(j.route?(j.input||j.prompt):j.prompt)||'';
     // re-attach the job's references too — "Again" after a cancel must not quietly drop to text-only
@@ -1899,6 +1922,44 @@ function renderThread(jobs){
   $$('#thread [data-open]').forEach(b=>b.onclick=()=>showFile(b.dataset.open,b.closest('.msg').dataset.model));
 }
 function tickTimers(jobs){jobs.forEach(j=>{if(j.status!=='running')return;const el=document.querySelector(`.msg[data-job="${j.id}"] .tm`);if(el)el.textContent=dur(j.started)})}
+
+/* ── PANEL ACTIVITY: a live card in the chat for every panel at work (CAST, CopyCat, Design, Studio, Motion …) ──
+   The server merges each panel's own state with the live render stage (activity.py → /api/activity). The cards sit
+   in their own box at the bottom of the thread, so a chat rebuild never resets them. Dismissed cards stay hidden. */
+const PA={items:[],sig:'',el:null,gone:new Set((()=>{try{return JSON.parse(localStorage.getItem('mml.pagone')||'[]')}catch(e){return[]}})())};
+function paMount(){if(!PA.el){PA.el=document.createElement('div');PA.el.id='pa-live';PA.el.setAttribute('aria-live','polite')}
+  const t=$('#thread');if(t&&PA.el.parentNode!==t)t.appendChild(PA.el)}
+function paKey(it){return it.uid+'@'+Math.round(it.started||0)}
+function paRes(it){if(it.thumb)return it.thumb;if(!it.result)return '';
+  return /\.(png|jpe?g|webp|gif|mp4|webm|mov|mkv)$/i.test(it.result)?'/thumb/'+encodeURIComponent(it.result):''}
+function paCard(it){const live=it.state==='running'||it.state==='queued',pct=typeof it.pct==='number'?Math.max(0,Math.min(100,Math.round(it.pct))):null;
+  const t=live?dur(it.started):(it.finished&&it.started?dur(it.started,it.finished):'');
+  const word={done:'done',error:'failed',cancelled:'cancelled',queued:'waiting',waiting:'needs you'}[it.state]||'';
+  const stage=live?(it.stage||(it.state==='queued'?'waiting for the GPU':'working')):'';
+  const res=it.state==='done'||it.state==='waiting'?paRes(it):'';
+  return `<div class="pa ${esc(it.state)}" data-pa="${esc(it.uid)}"><div class="pa-h"><span class="pa-ic">${MI.html(it.icon||'sparkle')}</span>
+    <div class="pa-tx"><b><span>${esc((it.panel||'').toUpperCase())}</span>${it.title?' · '+esc(it.title):''}</b><small class="pa-step">${esc(it.step||word||'')}${it.step&&word&&!live?' · '+word:''}</small></div><em class="pa-t">${t}</em></div>
+    ${live?`<div class="pa-live"><i class="d"></i><span class="pa-stage">${esc(stage)}</span><b class="pa-pct">${pct==null?'':pct+'%'}</b></div><div class="pa-bar${pct==null?'':' det'}"><i style="${pct==null?'':'width:'+pct+'%'}"></i></div>`:''}
+    ${res?`<img class="pa-res" src="${esc(res)}" alt="" loading="lazy" data-paopen="${esc(it.uid)}">`:''}
+    ${it.state==='error'&&it.error?`<div class="pa-err">${esc(it.error)}</div>`:''}
+    <div class="pa-acts">${it.open?`<button class="btn sm" data-paopen="${esc(it.uid)}">${MI.html('expand')} Open ${esc(it.panel||'panel')}</button>`:''}${live&&it.cancellable?`<button class="btn sm danger" data-pacancel="${esc(it.uid)}">Cancel</button>`:''}${live||it.state==='waiting'?'':`<button class="btn sm" data-padone="${esc(it.uid)}">Dismiss</button>`}</div></div>`}
+function paOpen(it){const o=it.open||'';const m=o.match(/^(mml\w+)(?::(.*))?$/);
+  if(m&&typeof window[m[1]]==='function'){try{const a=m[2]||undefined;window[m[1]](a&&a[0]==='{'?JSON.parse(a):a)}catch(e){toast(e.message)}}
+  else if(o)location.href=o}
+function paRender(){paMount();const show=PA.items.filter(it=>!PA.gone.has(paKey(it)));
+  const sig=JSON.stringify(show.map(it=>[it.uid,it.state,it.step,it.title,it.pct==null,it.result,it.error,it.cancellable]));
+  if(sig!==PA.sig){PA.sig=sig;const st=$('#thread'),atEnd=st&&st.scrollHeight-st.scrollTop-st.clientHeight<80;PA.el.innerHTML=show.map(paCard).join('');if(atEnd&&stick)st.scrollTop=st.scrollHeight}
+  else show.forEach(it=>{const c=PA.el.querySelector(`.pa[data-pa="${CSS.escape(it.uid)}"]`);if(!c)return;const live=it.state==='running'||it.state==='queued';
+    const tm=c.querySelector('.pa-t');if(tm&&live)tm.textContent=dur(it.started);
+    const sg=c.querySelector('.pa-stage');if(sg){const v=it.stage||(it.state==='queued'?'waiting for the GPU':'working');if(sg.textContent!==v)sg.textContent=v}
+    const p=c.querySelector('.pa-pct'),b=c.querySelector('.pa-bar i'),n=typeof it.pct==='number'?Math.round(it.pct):null;
+    if(p)p.textContent=n==null?'':n+'%';if(b&&n!=null)b.style.width=n+'%'})}
+async function paPoll(){try{const r=await api('/api/activity');PA.items=r.items||[]}catch(e){return}paRender()}
+document.addEventListener('click',e=>{const o=e.target.closest('[data-paopen]'),c=e.target.closest('[data-pacancel]'),d=e.target.closest('[data-padone]');
+  if(o){const it=PA.items.find(x=>x.uid===o.dataset.paopen);if(it)paOpen(it)}
+  if(c){c.disabled=true;api('/api/activity/cancel',{method:'POST',body:JSON.stringify({uid:c.dataset.pacancel})}).then(()=>{toast('Cancelling…');paPoll()}).catch(er=>{c.disabled=false;toast(er.message)})}
+  if(d){const it=PA.items.find(x=>x.uid===d.dataset.padone);if(it){PA.gone.add(paKey(it));try{localStorage.setItem('mml.pagone',JSON.stringify([...PA.gone].slice(-80)))}catch(er){}paRender()}}});
+setInterval(()=>{if(!document.hidden)paPoll()},2000);paPoll();
 $('#b-clear').onclick=()=>api('/api/jobs/clear',{method:'POST',body:JSON.stringify({session:SESS.id})}).then(()=>pollJobs(true));
 
 /* library + lightbox */
