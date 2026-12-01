@@ -359,9 +359,19 @@ def copycat_items():
         if st != "running" and not _recent(t0 + 1800 if not r.get("finishedAt") else r["finishedAt"] / 1000.0):
             continue
         kind = r.get("kind") or "run"
+        stage = "rendering in CopyCat" if st == "running" else None
+        if st == "running":                       # the CopyCat app knows its queue place (no step %: it drives ComfyUI itself)
+            try:
+                j = cc._SESSION.get("%s%s/api/jobs/%s" % (cc.UP, cc.BASE, r.get("id")), timeout=2).json()
+                if j.get("queuePosition"):
+                    stage = "waiting in CopyCat's queue (#%s)" % j["queuePosition"]
+                elif j.get("status") == "queued":
+                    stage = "waiting for the GPU"
+            except Exception:
+                pass
         out.append({"id": r.get("id"), "title": {"swap": "person swap", "dance": "copy a dance"}.get(kind, kind), "state": st,
                     "user": "owner", "step": "%s clip%s" % (r.get("clips") or 1, "" if (r.get("clips") or 1) == 1 else "s")
-                    if st == "running" else "", "stage": "rendering in CopyCat" if st == "running" else None,
+                    if st == "running" else "", "stage": stage,
                     "started": t0, "error": "the run failed" if st == "error" else None,
                     "thumb": _lib(r.get("result")), "open": "mmlCopyCat", "cancellable": False})
     return out
