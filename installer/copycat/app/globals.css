@@ -253,3 +253,37 @@ input[type="range"] { accent-color: var(--accent); width: 220px; max-width: 100%
   .welcome-actions > .row { width: 100%; }
   .welcome-actions button { flex: 1; }
 }
+
+/* Add from Cast (components/cast-picker.tsx) */
+.cast-row { display: flex; justify-content: flex-start; margin-top: 10px; }
+.cast-add {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 999px; padding: 7px 14px;
+  font: inherit; font-size: 0.88em; cursor: pointer;
+}
+.cast-add:hover:not(:disabled) { border-color: var(--accent); }
+.cast-add:disabled { opacity: 0.5; cursor: default; }
+.cast-pick { position: fixed; inset: 0; z-index: 50; background: #000b; display: grid; place-items: center; padding: 16px; }
+.cast-box {
+  position: relative; width: min(640px, 100%); max-height: min(80vh, 720px); overflow: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; align-content: start;
+}
+.cast-head { display: flex; align-items: center; justify-content: space-between; }
+.cast-head h3 { margin: 0; font-size: 1.05em; }
+.cast-head .remove { position: static; }
+.cast-err { color: #ff6b6b; margin: 0; font-size: 0.88em; }
+.cast-empty { display: grid; gap: 10px; justify-items: start; color: var(--muted); }
+.cast-empty p { margin: 0; }
+.cast-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.cast-card {
+  position: relative; display: grid; gap: 6px; padding: 6px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; text-align: left;
+}
+.cast-card:hover:not(:disabled), .cast-card.on { border-color: var(--accent); }
+.cast-card.on { box-shadow: 0 0 0 2px var(--accent) inset; }
+.cast-card img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: #000; border-radius: 8px; display: block; }
+.cast-none { width: 100%; aspect-ratio: 3 / 4; background: var(--bg); border-radius: 8px; }
+.cast-card:disabled { opacity: 0.55; cursor: default; }
+.cast-card span { font-size: 0.85em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-card small { color: var(--muted); font-size: 0.75em; }
+.cast-foot { display: flex; justify-content: flex-end; }
+@media (max-width: 520px) { .cast-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
