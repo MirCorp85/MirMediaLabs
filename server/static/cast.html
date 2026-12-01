@@ -58,6 +58,7 @@
 .cands img{width:100%;border-radius:10px;border:2px solid var(--line);cursor:pointer}.cands img:hover{border-color:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .state{font-size:12px;padding:8px 11px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
+.state .sub{color:var(--muted,#9a968f)}
 .state.err{border-color:color-mix(in srgb,var(--err) 45%,transparent);color:var(--err)}
 .zoom{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
 .zoom img{max-width:96vw;max-height:94vh}
@@ -195,7 +196,7 @@
     if (c.nc) bd.push('<span class="sc" title="ArcFace / InsightFace touched this pack — non-commercial model licence">NC face models</span>');
     $('#dbadges').innerHTML = bd.join('');
     var b = c.build || {}, h = '';
-    if (busy(c)) h += '<div class="state">' + mi('hourglass') + ' ' + esc(b.msg || ('Building ' + (b.step || '') + '…')) + '</div>';
+    if (busy(c)) h += '<div class="state">' + mi('hourglass') + ' ' + esc(b.msg || ('Building ' + (b.step || '') + '…')) + (b.sub ? '<span class="sub"> · ' + esc(b.sub) + '</span>' : '') + '</div>';
     if (b.state === 'error') h += '<div class="state err">' + esc(b.error || b.msg) + '</div>';
     if (b.state === 'pick' && (b.cands || []).length) {
       h += '<div class="sec">Pick the hero</div><div class="cands">' + b.cands.map(function (f) { return '<img src="' + furl(c, f, 512) + '" data-pick="' + esc(f) + '">'; }).join('') + '</div>';
