@@ -395,11 +395,21 @@ def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", up
            "studio_edit": bool(studio)}     # CAST is tuned on the Studio FLUX-3 Klein single-photo edit; studio=False stays on Qwen
     if lora and refs:
         req["loras"] = [{"file": CONSISTENCY_LORA, "strength": 0.8}]
+    shown = [None]
+
+    def sub(text):
+        # the render's own stage under the step line ("starting the engine", "diffusion 40%"): a first render can spend
+        # minutes starting the engine and unloading the chat model, and a bare "hero candidate 1/4" looked frozen
+        if text != shown[0]:
+            shown[0] = text
+            _update(uid, aid, build={"sub": text})
+
     while True:
         if st.get("cancel"):
             raise Cancelled()
         j, err, busy = _HK["submit"](uid, req)
         if busy:
+            sub("waiting for the render in progress to finish")
             time.sleep(5)
             continue
         if err:
@@ -407,16 +417,22 @@ def _render(uid, aid, prompt, refs, aspect, seed=None, lora=False, size="hd", up
         break
     jid = j["id"]
     st["job"] = jid
-    while True:
-        if st.get("cancel"):
-            _HK["cancel"](jid)
-            raise Cancelled()
-        s = _HK["job"](jid) or {}
-        if s.get("status") == "done":
-            break
-        if s.get("status") in ("error", "cancelled"):
-            raise RuntimeError(s.get("error") or s.get("status"))
-        time.sleep(2)
+    try:
+        while True:
+            if st.get("cancel"):
+                _HK["cancel"](jid)
+                raise Cancelled()
+            s = _HK["job"](jid) or {}
+            if s.get("status") == "done":
+                break
+            if s.get("status") in ("error", "cancelled"):
+                raise RuntimeError(s.get("error") or s.get("status"))
+            pr = s.get("progress") or {}
+            stage = (pr.get("what") or s.get("stage") or "queued").strip(" .…")
+            sub("%s %d%%" % (stage, pr["pct"]) if isinstance(pr.get("pct"), (int, float)) else stage)
+            time.sleep(2)
+    finally:
+        sub(None)
     st["job"] = None
     pics = [str(f).split("/")[-1] for f in s.get("files") or [] if str(f).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
     if not pics:
