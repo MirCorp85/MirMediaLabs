@@ -20,6 +20,10 @@ $root  = Split-Path -Parent $here
 $build = Join-Path $here 'build'
 $tools = Join-Path $build 'tools'
 $py    = Join-Path $build 'nvenv\Scripts\python.exe'
+# a public build must carry the existing release key: fail now, before any download or compile
+if ($Public -and -not (Get-ChildItem (Join-Path $here 'signing') -Filter '*.key' -File -ErrorAction SilentlyContinue)) {
+    throw 'No release signing key in installer\signing. A public build must use the existing release key (the folder is gitignored, so fresh checkouts and worktrees lack it): copy the key file from the release PC and build again. A public build never generates a new key.'
+}
 $env:NUITKA_CACHE_DIR = Join-Path $tools 'nuitka-cache'     # real folder (the app sandbox virtualizes AppData)
 $env:PYTHONUTF8 = '1'
 
@@ -70,7 +74,8 @@ $ver = (Get-Content (Join-Path $here 'pc_version.json') | ConvertFrom-Json).vers
 "== MIR MEDIA LABS PC v$ver"
 
 # 1. keys + staged source (server code + generated _buildinfo / _assets)
-& $py (Join-Path $here 'build_tool.py') keys
+& $py (Join-Path $here 'build_tool.py') keys $(if ($Public) { '--public' })
+if ($LASTEXITCODE) { throw 'keys failed' }
 $src = Join-Path $build 'src'
 & $py (Join-Path $here 'build_tool.py') stage $src $UpdateUrl
 if ($LASTEXITCODE) { throw 'stage failed' }

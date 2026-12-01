@@ -38,7 +38,15 @@ def _priv():
     return Ed25519PrivateKey.from_private_bytes(base64.b64decode(open(KEY).read().strip()))
 
 
-def keys():
+def keys(public=False):
+    if public:
+        # a release must carry the key that signed the earlier releases: never mint a new one here
+        if not os.path.isfile(KEY):
+            sys.exit("ERROR: no signing key at %s\n"
+                     "A public build must use the existing MIR MEDIA LABS release key. installer\\signing is gitignored,\n"
+                     "so a fresh checkout or worktree doesn't have it: copy that key file there from the release PC\n"
+                     "and build again. A new key would make this build trust a key that never signed a release." % KEY)
+        return                    # public builds carry no channel token and publish nothing from this PC
     os.makedirs(SIGN, exist_ok=True)
     if not os.path.isfile(KEY):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -172,7 +180,7 @@ def android(apk, code, name, cert, tag, outdir):
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "keys":
-        keys()
+        keys(public="--public" in sys.argv[2:])
     elif cmd == "stage":
         stage(sys.argv[2], sys.argv[3])
     elif cmd == "publish":
