@@ -6,6 +6,13 @@
 - **Fix: Cast failed in the installed app with "No module named 'PIL'".** The PC build left Pillow out of the compiled app; it is now compiled in, and the build fails if it's missing.
 - **Fix: ALTER failed with "ffmpeg not found on PATH".** The installed app's ffmpeg comes with a versioned file name, so ALTER's scripts couldn't find it by name. ALTER now hands them `ffmpeg` and `ffprobe` under the expected names, taking ffprobe from the Motion engine when the PC has no other.
 
+**New**
+- **Live progress cards in the chat for every panel.** While Cast, CopyCat, Design, Motion, Kinetic, Studio, the Editor, the Downloader, Flow, Series, Production, Remix or VIRAL is working, the chat shows a card with what it is doing: the step, the live stage and percent, the time so far, Open and Cancel, and the result's picture when it finishes. Cards survive a reload and show work started on your other devices; a Cast character waiting for you to pick its hero says so.
+- **Cast shows its live render stage** (for example "diffusion 60%") next to the step, so a slow first render no longer looks stuck.
+- **CopyCat: Add from Cast.** A new button picks characters you made in Cast (several at once when the mode takes more than one person) and adds the same picture Cast prepares for CopyCat. Characters that aren't ready say why, and with none yet it opens Cast.
+- **Fix: Cast's "Use in CopyCat" opened CopyCat without the character.** It now arrives with the character already added.
+- **Fix: the MuSE mascot in the top bar sat off-centre in its square** (the button kept the browser's default padding). It is centred at every zoom level and on phones.
+
 **Speed and quality**
 - **Max quality setting** (Settings → General, off by default): new ⚙ defaults use H3 max resolution and full steps, full VACE quality and max-size Qwen-Image and Klein pictures. Values you saved are kept. New series, Remix and Motion Studio AI scenes follow it.
 - **FastH3:** when its model file is installed, H3 offers FastH3 (about 1.5x faster than Turbo 8 at the same look) and uses it by default; modes it can't do fall back to Turbo 8. Nothing changes without the file.
