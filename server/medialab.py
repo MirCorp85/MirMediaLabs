@@ -2096,6 +2096,13 @@ series.register(app, {"uid": uid, "my_file": _my_file, "my_ref": _my_ref, "store
                       "submit": _series_submit, "job": _series_job, "cancel": _series_cancel})
 
 
+# ── PANEL ACTIVITY: live chat cards for work running in the panels (activity.py; each panel registers a provider) ──
+import activity  # noqa: E402
+activity.register(app, {"job": _series_job, "visible": mine})
+import activity_panels  # noqa: E402
+activity_panels.register()     # Studio, Motion, Kinetic, Editor, Downloader, Flow, Series, Production, CopyCat, Design, Remix, VIRAL
+
+
 # ── DOWNLOADER: YouTube & co. → MP3 / MP4 in the library (grab.py) ──
 import grab  # noqa: E402
 grab.register(app, {"uid": uid, "can_grab": lambda: users.can(g.user, "grab"), "static": _static,

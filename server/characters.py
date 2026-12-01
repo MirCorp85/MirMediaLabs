@@ -137,7 +137,8 @@ ID_MIN_PX = 80          # a face smaller than this (px) is too small to be the i
 ALL_STEPS = ["hero", "views", "kit", "qa"]
 
 _LOCK = threading.Lock()
-_ACTIVE = {}            # aid → {"thread", "cancel", "job"}
+_ACTIVE = {}            # aid → {"thread", "cancel", "job", "uid"}
+_RECENT = {}            # aid → (uid, ended): finished builds the chat's live card still shows
 _HK = {}
 
 
@@ -868,7 +869,7 @@ def _run(uid, aid, steps, only_views=None):
     except Exception as e:
         _update(uid, aid, build={"state": "error", "error": str(e)[:400], "msg": "failed: %s" % str(e)[:160]})
     finally:
-        _ACTIVE.pop(aid, None)
+        _RECENT[aid] = (uid, time.time(), (_ACTIVE.pop(aid, None) or {}).get("t0"))
         try:                                            # renders already copied into the pack: drop the work folder
             work = os.path.join(read(uid, aid)[0], ".work")
             if os.path.basename(work) == ".work" and os.path.isdir(work):
@@ -914,7 +915,7 @@ def start_build(uid, aid, steps=None, only_views=None):
             (m.get("files") or {}).pop("hero", None)
             write(p, m)
         steps = ["hero"] + [s for s in steps if s != "hero"]
-    st = {"cancel": False, "job": None}
+    st = {"cancel": False, "job": None, "uid": uid, "t0": time.time()}
     _ACTIVE[aid] = st
     _update(uid, aid, build={"state": "running", "step": steps[0], "error": None, "flags": [], "t": time.time()})
     st["thread"] = threading.Thread(target=_run, args=(uid, aid, steps, only_views), daemon=True, name="cast-" + aid[-8:])
@@ -956,10 +957,55 @@ def kit(uid, aid):
                                                           if u]}
 
 
+def activity_items():
+    """The chat's live cards (activity.py): builds running now + those that ended in the last 10 min."""
+    now = time.time()
+    for k, (_, t, _t0) in list(_RECENT.items()):
+        if now - t > 600:
+            _RECENT.pop(k, None)
+    waiting = {}                                    # builds parked on "pick a hero" (also after a lab restart)
+    root = os.path.join(core.DATA, "assets")
+    for u in (os.listdir(root) if os.path.isdir(root) else []):
+        d = os.path.join(root, u, "characters")
+        for f in (os.listdir(d) if os.path.isdir(d) else []):
+            try:
+                with open(os.path.join(d, f, sa._meta_name(KIND)), encoding="utf-8") as fh:
+                    b = (json.load(fh).get("build") or {})
+            except (OSError, ValueError):
+                continue
+            if b.get("state") == "pick" and now - (b.get("t") or 0) < 86400:
+                waiting["characters/" + f] = (u, b.get("t"), None)
+    rows = []
+    for aid in set(_ACTIVE) | set(_RECENT) | set(waiting):
+        st = _ACTIVE.get(aid)
+        uid = st.get("uid") if st else (_RECENT.get(aid) or waiting[aid])[0]
+        p, m = read(uid, aid)
+        if not m:
+            continue
+        b, f = m.get("build") or {}, m.get("files") or {}
+        state = {"running": "running", "done": "done", "error": "error", "stopped": "cancelled", "pick": "waiting"}.get(
+            b.get("state"), "running" if st else "done")
+        if st:
+            state = "running"
+        cands = b.get("cands") or []
+        shown = f.get("ref_sheet") or f.get("hero") or (cands[0] if cands else None)
+        step = b.get("msg") or b.get("step") or ""
+        if b.get("state") == "pick":
+            step = "%d hero candidates ready: pick one" % len(cands)
+        rows.append({"id": aid, "title": m.get("name") or "character", "state": state, "step": step, "stage": None if (st or {}).get("job") else b.get("sub"),   # a running render: activity reads its live stage + %
+                     "job": st.get("job") if st else None, "user": uid, "error": b.get("error"),
+                     "started": (st or {}).get("t0") or (_RECENT.get(aid) or (0, 0, None))[2] or b.get("t"),
+                     "finished": None if st else (_RECENT.get(aid) or waiting[aid])[1], "open": "mmlCast:" + aid,
+                     "thumb": ("/api/assets/file?id=%s&f=%s&t=%d" % (aid, shown, int(m.get("updated") or 0))) if shown else None})
+    return rows
+
+
 # ── Flask ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def register(app, hk):
     from flask import request, jsonify
     _HK.update(hk)
+    import activity
+    activity.provide("cast", "Cast", "users", "mmlCast", activity_items, cancel)
 
     def U():
         return hk["uid"]()
