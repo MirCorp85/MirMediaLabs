@@ -7,6 +7,7 @@ import type { NodeInfo } from "../lib/progress.ts";
 import { clipCount, clipStarts } from "../lib/clips.ts";
 import { CLIP_SECONDS, DEFAULT_TARGET, MARGINS, MAX_SEED, MIN_SECTION_SECONDS, MOTION_SIZES, PLACES, placeStart, RESOLUTIONS, CUSTOM_SIZE, canvasSize, timecode, type Margin, type MotionSize, type Resolution, type Section, type Size } from "../lib/simple.ts";
 import { MAX_CHARACTERS } from "../lib/advanced.ts";
+import { CastPicker, castCharacter } from "./cast-picker";
 import { ACCELERATIONS, DEFAULT_DESCRIBER, DEFAULT_MODEL, hasSpeedLora, isSpeedLora, MAX_LORAS, STEPS, STRENGTH, type Acceleration, type Lora, type ModelFiles } from "../lib/model.ts";
 import type { EditMode, FitSummary, PaintKeyframe, PlacementKeyframe } from "../lib/object.ts";
 import { Welcome } from "./welcome.tsx";
@@ -519,6 +520,17 @@ export function Openjutsu() {
     setCharacters([...characters, ...added]);
   }
 
+  // the lab's Cast panel: "Use in CopyCat" opens CopyCat with ?cast=<id>; that character is added once, on load
+  const castLoaded = useRef(false);
+  useEffect(() => {
+    if (castLoaded.current) return;
+    castLoaded.current = true;
+    const id = new URLSearchParams(window.location.search).get("cast");
+    if (!id) return;
+    castCharacter(id).then((pick) => setCharacters((cur) => cur.length ? cur : [{ file: pick.file, url: URL.createObjectURL(pick.file), role: "" }]))
+      .catch((e) => setFormError(e instanceof Error ? e.message : String(e)));
+  }, []);
+
   function removeCharacter(index: number) {
     URL.revokeObjectURL(characters[index].url);
     setCharacters(characters.filter((_, i) => i !== index));
@@ -982,6 +994,9 @@ export function Openjutsu() {
                     <span>Drop a photo</span>
                   </DropZone>
                 )}
+              </div>
+              <div className="cast-row">
+                <CastPicker room={single ? 1 : Math.max(1, limit - characters.length)} onPick={(picks) => addCharacters(picks.map((p) => p.file))} />
               </div>
               {faceFix ? (<>
                 <div className="segmented">
