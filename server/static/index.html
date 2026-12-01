@@ -1019,6 +1019,9 @@ canvas.mb-dna{display:block;width:100%;height:40px;margin-top:6px}
 .mb:not(.fold) .mb-hint{display:none}
 .mb{margin-bottom:8px}
 /* panel activity cards (CAST, CopyCat, Design, Studio …): one live card per piece of panel work, pinned under the chat */
+/* MuSE header button: the orb canvas fills the square exactly (the browser's default 1px 6px button padding pushed a
+   fixed 30px canvas past the right edge of the 28-36px button, so the orb sat off-centre) */
+#b-muse{padding:0!important;overflow:hidden}#b-muse canvas{width:100%!important;height:100%!important;border-radius:inherit}
 #pa-live{display:flex;flex-direction:column;gap:8px;align-self:stretch}
 #pa-live:empty{display:none}
 .pa{align-self:flex-start;width:min(440px,100%);box-sizing:border-box;padding:10px 12px;border-radius:14px;border-bottom-left-radius:6px;border:1px solid var(--line);background:var(--panel);--pac:var(--acc)}

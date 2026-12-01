@@ -963,10 +963,22 @@ def activity_items():
     for k, (_, t, _t0) in list(_RECENT.items()):
         if now - t > 600:
             _RECENT.pop(k, None)
+    waiting = {}                                    # builds parked on "pick a hero" (also after a lab restart)
+    root = os.path.join(core.DATA, "assets")
+    for u in (os.listdir(root) if os.path.isdir(root) else []):
+        d = os.path.join(root, u, "characters")
+        for f in (os.listdir(d) if os.path.isdir(d) else []):
+            try:
+                with open(os.path.join(d, f, sa._meta_name(KIND)), encoding="utf-8") as fh:
+                    b = (json.load(fh).get("build") or {})
+            except (OSError, ValueError):
+                continue
+            if b.get("state") == "pick" and now - (b.get("t") or 0) < 86400:
+                waiting["characters/" + f] = (u, b.get("t"), None)
     rows = []
-    for aid in set(_ACTIVE) | set(_RECENT):
+    for aid in set(_ACTIVE) | set(_RECENT) | set(waiting):
         st = _ACTIVE.get(aid)
-        uid = st.get("uid") if st else _RECENT[aid][0]
+        uid = st.get("uid") if st else (_RECENT.get(aid) or waiting[aid])[0]
         p, m = read(uid, aid)
         if not m:
             continue
@@ -983,7 +995,7 @@ def activity_items():
         rows.append({"id": aid, "title": m.get("name") or "character", "state": state, "step": step, "stage": None if (st or {}).get("job") else b.get("sub"),   # a running render: activity reads its live stage + %
                      "job": st.get("job") if st else None, "user": uid, "error": b.get("error"),
                      "started": (st or {}).get("t0") or (_RECENT.get(aid) or (0, 0, None))[2] or b.get("t"),
-                     "finished": None if st else _RECENT[aid][1], "open": "mmlCast:" + aid,
+                     "finished": None if st else (_RECENT.get(aid) or waiting[aid])[1], "open": "mmlCast:" + aid,
                      "thumb": ("/api/assets/file?id=%s&f=%s&t=%d" % (aid, shown, int(m.get("updated") or 0))) if shown else None})
     return rows
 
