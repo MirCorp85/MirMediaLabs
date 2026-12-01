@@ -1936,7 +1936,7 @@ function paKey(it){return it.uid+'@'+Math.round(it.started||0)}
 function paRes(it){if(it.thumb)return it.thumb;if(!it.result)return '';
   return /\.(png|jpe?g|webp|gif|mp4|webm|mov|mkv)$/i.test(it.result)?'/thumb/'+encodeURIComponent(it.result):''}
 function paCard(it){const live=it.state==='running'||it.state==='queued',pct=typeof it.pct==='number'?Math.max(0,Math.min(100,Math.round(it.pct))):null;
-  const t=live?dur(it.started):(it.finished&&it.started?dur(it.started,it.finished):'');
+  const t=live?dur(it.started):(it.state!=='waiting'&&it.finished&&it.started?dur(it.started,it.finished):'');
   const word={done:'done',error:'failed',cancelled:'cancelled',queued:'waiting',waiting:'needs you'}[it.state]||'';
   const stage=live?(it.stage||(it.state==='queued'?'waiting for the GPU':'working')):'';
   const res=it.state==='done'||it.state==='waiting'?paRes(it):'';

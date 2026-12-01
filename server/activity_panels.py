@@ -83,11 +83,9 @@ def motion_items():
             pg = p.get("progress") or {}
             job = (pg.get("job") or {}).get("id")
             state = {"running": "running", "waiting": "waiting", "done": "done", "error": "error", "stopped": "cancelled"}[st]
-            now = pg.get("detail") or pg.get("now") or ""
             out.append({"id": p["id"], "title": p.get("title") or "video", "state": state, "user": u,
-                        "step": ("needs you: " + str(p.get("wait") or "your OK")) if st == "waiting" else
-                                ((pg.get("now") or "") + (" · " if pg.get("now") and pg.get("detail") else "") + (pg.get("detail") or "")),
-                        "stage": None if job else (now or None), "pct": None if job else pg.get("pct"), "job": job,
+                        "step": ("needs you: " + str(p.get("wait") or "your OK")) if st == "waiting" else (pg.get("now") or ""),
+                        "stage": None if job else (pg.get("detail") or None), "pct": None if job else pg.get("pct"), "job": job,
                         "started": p.get("created"), "finished": None if st == "running" else p.get("updated"),
                         "error": p.get("error"), "thumb": _lib((p.get("src") or "").replace("lib:", "")),
                         "open": 'mmlMotion:{"run":"%s"}' % p["id"], "cancellable": st == "running"})
