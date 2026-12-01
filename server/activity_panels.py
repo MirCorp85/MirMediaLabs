@@ -345,12 +345,20 @@ def production_cancel(pid):
             pr.control(u, pid, "pause")
 
 
+_CC_KINDS = {"swap": "person swap", "simple": "person swap", "advanced": "multi-person swap", "dance": "copy a dance",
+             "object": "object swap", "post": "post-processing", "picture": "picture to video"}
+
+
 # ── CopyCat (runs in its own app; the lab only sees start / finish, no %) ──────────────────────────────────────────
 def copycat_items():
     cc = _mod("copycat")
     if not cc:
         return []
     out = []
+    try:                                          # the lab's own copy of each finished run (CopyCat's file name is not in the library)
+        saved = cc._core().load_json(cc._saved_file(), {})
+    except Exception:
+        saved = {}
     for r in cc.runs():
         t0 = (r.get("startedAt") or 0) / (1000.0 if (r.get("startedAt") or 0) > 1e11 else 1.0)
         st = {None: "running", "succeeded": "done", "failed": "error", "expired": "error"}.get(r.get("status"), "done")
@@ -369,11 +377,11 @@ def copycat_items():
                     stage = "waiting for the GPU"
             except Exception:
                 pass
-        out.append({"id": r.get("id"), "title": {"swap": "person swap", "dance": "copy a dance"}.get(kind, kind), "state": st,
+        out.append({"id": r.get("id"), "title": _CC_KINDS.get(kind, kind.replace("_", " ")), "state": st,
                     "user": "owner", "step": "%s clip%s" % (r.get("clips") or 1, "" if (r.get("clips") or 1) == 1 else "s")
                     if st == "running" else "", "stage": stage,
                     "started": t0, "error": "the run failed" if st == "error" else None,
-                    "thumb": _lib(r.get("result")), "open": "mmlCopyCat", "cancellable": False})
+                    "thumb": _lib(((saved.get(r.get("id")) or [None])[0]) if st == "done" else None), "open": "mmlCopyCat", "cancellable": False})
     return out
 
 
